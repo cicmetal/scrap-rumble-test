@@ -1,0 +1,1121 @@
+// Sky arena hazards: each stage's signature piece (STAGES[k].sky lists them). Each class keeps all of itself
+// together: its physics (update every frame; collide: every sub-step for a free bolt; floor: once per frame for a
+// free bolt, true if it bent the bolt's path), its stage events (event), the flat view (draw: floor markings always,
+// the thing itself only when solid; the 3D view paints the floor with solid false) and the 3D view (build3d once,
+// place3d every frame).
+// Positions are arena coordinates; in 3D, x stays x and y becomes z (both relative to the arena's middle).
+
+const SKY_SAYS = { // stage event warnings for the sky hazards (see Match.updateEvents)
+  barrage: ['BARRAGE!', '#ffcc33'], surge: ['GRAVITY SURGE!', '#c77dff'],
+};// (and a line under it on what it does, when it isn't obvious)
+
+// A bonus bolt flying out of a hazard (an extra: not replaced once it's scored), if the field has room for it:
+// fewer than `cap` bolts in all (and the difficulty's cap, see BOLTS), and fewer than SKY_EXTRAS of them extras
+// (regular bolts keep respawning). burst: part of a big hazard moment (barrage, eruption), which may go over the
+// caps for a while (by BOLTS.burst at most, and never past SKY_BURST_MAX).
+const SKY_EXTRAS = 3, SKY_BURST_MAX = 11;
+function skyBolt(m, x, y, a, cap, speedK = 0.7, burst = false) {
+  const n = m.fieldCount(); // (Split Bolt's extras don't count)
+  if (burst) { if (n >= Math.min(SKY_BURST_MAX, m.boltCap(99) + BOLTS.burst[m.difficulty]) || m.endTimer > 0 || !m.alivePlayers().length) return null; }
+  else if (n >= m.boltCap(cap) || m.balls.filter(b => b.extra && !b.split).length >= SKY_EXTRAS || m.endTimer > 0 || !m.alivePlayers().length) return null;
+  const speed = Math.min(m.speedCap() * speedK, CFG.ballSpeed * PACE.launch[m.difficulty] * (1 + m.time / CFG.spawnRamp));
+  return m.spawnBall(x, y, Math.cos(a) * speed, Math.sin(a) * speed, -1, true);
+}
+const at3 = (o, x, y, h = 0) => o.position.set(x - ARENA.CX, h, y - ARENA.CY);
+
+// ---------- Frost Shelf: the frozen lake ----------
+// One sheet of slippery ice over a lake (sleds slide on it, see Match.move). Now and then the ice in the middle, where
+// the outpost's snowflake is, cracks (white cracks spread across the emblem: the warning) and BREAKS open into icy
+// water: a bolt that rolls in sinks and is gone (a regular one comes back from a chute, a bonus one doesn't), and the
+// hole tugs a little at bolts passing near it. A while later a COLD WIND gusts across the arena from a random side:
+// it blows every bolt along with it and freezes the hole over again as it goes.
+const LAKE = { r: 100, first: 9, solid: [11, 15], crack: 1.8, open: 7, wind: 3.6, gust: 560, pull: 170, sink: 0.8, settle: 1.4 };
+class SkyFrost {
+  constructor(m) {
+    this.m = m;
+    this.x = ARENA.CX; this.y = ARENA.CY;
+    this.state = 'solid'; // solid -> crack -> open -> wind (freezing over) -> solid
+    this.t = LAKE.first;
+    this.freeze = 1;   // over the hole: 1 solid ice, 0 open water
+    this.newIce = 0;   // the fresh ice over the hole, fading into the old floor
+    this.wind = null;  // { a, dx, dy } while it blows
+    this.sinks = [];   // bolts going under: { x, y, t, rot }
+    this.edge = Array.from({ length: 30 }, () => rand(0.9, 1.07)); // the broken edge's jagged outline
+    this.cracks = Array.from({ length: 11 }, (_, k) => { // crack lines from the middle out to the edge
+      let a = k / 11 * Math.PI * 2 + rand(-0.15, 0.15), r = 0;
+      const pts = [[0, 0]];
+      while (r < LAKE.r) { r += rand(14, 24); a += rand(-0.25, 0.25); pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      return pts;
+    });
+  }
+  intro() {
+    const m = this.m;
+    m.tip('lake', this.x, this.y, 10, 'THIN ICE', 'Sleds slide! The middle breaks open now and then: bolts that fall in are gone.', '#9fdcff', m.countdown + 3.5);
+  }
+  windK() { // how hard the wind blows right now (0..1: gusting in, then dying away)
+    if (this.state !== 'wind') return 0;
+    const p = 1 - this.t / LAKE.wind;
+    return Math.max(0, Math.min(1, p * 5, (1 - p) * 3));
+  }
+  update(dt) {
+    const m = this.m, { x, y } = this;
+    this.t -= dt;
+    for (const s of this.sinks) s.t += dt;
+    this.sinks = this.sinks.filter(s => s.t < LAKE.sink);
+    if (this.state === 'solid') {
+      this.newIce = Math.max(0, this.newIce - dt / LAKE.settle);
+      if (this.t <= 0) { this.state = 'crack'; this.t = LAKE.crack; Sound.fx('crack', 1); m.text(x, y - 70, 'CRACKING!', '#bfe9ff', LAKE.crack, 26); }
+    } else if (this.state === 'crack') {
+      if (Math.random() < dt * 6) { Sound.fx('crack', 0.7); m.burst(x + rand(-70, 70), y + rand(-70, 70), '#e8f6ff', 5, 120); }
+      m.shake = Math.max(m.shake, 1.5);
+      if (this.t <= 0) { // it gives way
+        this.state = 'open'; this.t = LAKE.open; this.freeze = 0; this.newIce = 0;
+        m.burst(x, y, '#ffffff', 30, 320); m.burst(x, y, '#9fdcff', 24, 240);
+        m.rings.push({ x, y, r: 20, max: LAKE.r * 1.6, color: '#bfe9ff' });
+        m.shake = Math.max(m.shake, 7);
+        Sound.fx('shatter'); Sound.fx('erupt', 0.6);
+      }
+    } else if (this.state === 'open') {
+      if (this.t <= 0) { // the cold wind, from a random side
+        const a = rand(0, Math.PI * 2);
+        this.wind = { a, dx: Math.cos(a), dy: Math.sin(a) };
+        this.state = 'wind'; this.t = LAKE.wind;
+        m.text(x - this.wind.dx * 210, y - this.wind.dy * 210, 'COLD WIND!', '#dff6ff', 1.6, 28);
+        m.tip('wind', x - this.wind.dx * 210, y - this.wind.dy * 210, 10, 'COLD WIND', 'Blows every bolt its way and freezes the hole over.', '#dff6ff', 3.5);
+        Sound.fx('boost', 1); Sound.fx('warp', 0.8);
+      }
+    } else if (this.state === 'wind') {
+      this.freeze = Math.min(1, (1 - this.t / LAKE.wind) / 0.7); // (frozen solid by 70% of the way through)
+      const w = this.windK(), W = this.wind;
+      for (let k = 0; k < dt * 70 * w; k++) { // snow streaming across the floor
+        const px = ARENA.CX + rand(-ARENA.S / 2, ARENA.S / 2), py = ARENA.CY + rand(-ARENA.S / 2, ARENA.S / 2);
+        m.particles.push({ x: px, y: py, vx: W.dx * rand(500, 700), vy: W.dy * rand(500, 700), life: 0.5, max: 0.5, color: '#ffffff', size: rand(2, 4) });
+      }
+      if (this.t <= 0) { this.state = 'solid'; this.t = rand(...LAKE.solid); this.freeze = 1; this.newIce = 1; this.wind = null; Sound.fx('crack', 0.5); }
+    }
+    // bolts that roll into the open water sink and are gone
+    const open = 1 - this.freeze;
+    if ((this.state === 'open' || this.state === 'wind') && open > 0.1) {
+      for (let k = m.balls.length - 1; k >= 0; k--) {
+        const b = m.balls[k];
+        if (b.held || b.grab || b.scoring !== -1 || b.inWell > 0) continue;
+        if (Math.hypot(b.x - x, b.y - y) > LAKE.r * open * 0.92 - b.r * 0.4) continue;
+        m.balls.splice(k, 1);
+        this.sinks.push({ x: b.x, y: b.y, t: 0, rot: b.rot || 0 });
+        m.burst(b.x, b.y, '#9fdcff', 20, 220); m.burst(b.x, b.y, '#ffffff', 10, 160);
+        m.rings.push({ x: b.x, y: b.y, r: 6, max: 50, color: '#bfe9ff' });
+        m.text(b.x, b.y - 30, 'SUNK!', '#9fdcff', 0.9, 22);
+        Sound.fx('swallow', 0.9);
+      }
+    }
+  }
+  floor(b, dt) {
+    let bent = false;
+    if (this.state === 'open') { // the hole tugs at bolts passing close
+      const dx = this.x - b.x, dy = this.y - b.y, d = Math.hypot(dx, dy), R = LAKE.r * 1.9;
+      if (d < R && d > 1) { const f = LAKE.pull * (1 - d / R) * dt / d; b.vx += dx * f; b.vy += dy * f; bent = true; }
+    }
+    const w = this.windK();
+    if (w > 0) { b.vx += this.wind.dx * LAKE.gust * w * dt; b.vy += this.wind.dy * LAKE.gust * w * dt; bent = true; } // (it turns them its way)
+    return bent;
+  }
+  freshIce(ctx, a) { // new clear ice: darker blue in the middle where it's deep, frosting paler toward the edge
+    const g = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, LAKE.r);
+    g.addColorStop(0, `rgba(70,140,180,${0.75 * a})`); g.addColorStop(0.7, `rgba(130,190,220,${0.7 * a})`); g.addColorStop(1, `rgba(215,240,252,${0.8 * a})`);
+    return g;
+  }
+  // (flat on the floor, so the same drawing is the 3D view's floor too; solid: the flat view's sinking bolts)
+  draw(ctx, solid) {
+    const { x, y } = this, R = LAKE.r, t = this.m.time;
+    const path = s => {
+      ctx.beginPath();
+      this.edge.forEach((e, k) => { const a = k / this.edge.length * Math.PI * 2; ctx.lineTo(x + Math.cos(a) * R * e * s, y + Math.sin(a) * R * e * s); });
+      ctx.closePath();
+    };
+    if (this.state === 'crack') { // cracks racing out across the emblem, water darkening under them
+      const k = 1 - this.t / LAKE.crack;
+      ctx.fillStyle = `rgba(20,60,90,${k * 0.3})`; path(1); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      for (const c of this.cracks) {
+        const n = Math.max(1, Math.round(c.length * Math.min(1, k * 1.3)));
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) ctx.lineTo(x + c[i][0], y + c[i][1]);
+        ctx.stroke();
+      }
+      if (k > 0.6) { ctx.strokeStyle = `rgba(255,255,255,${(k - 0.6) * 2})`; ctx.lineWidth = 3; path(1); ctx.stroke(); }
+    }
+    if (this.state === 'open' || this.state === 'wind') {
+      const s = 1 - this.freeze;
+      ctx.fillStyle = this.freshIce(ctx, 1); path(1); ctx.fill(); // fresh ice freezing in from the edge
+      ctx.strokeStyle = 'rgba(244,251,255,0.95)'; ctx.lineWidth = 6; path(1.02); ctx.stroke(); // crushed white ice round the broken edge
+      if (s > 0.01) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R * s);
+        g.addColorStop(0, '#03101c'); g.addColorStop(0.55, '#0a2f48'); g.addColorStop(0.9, '#17587a'); g.addColorStop(1, '#4f9cc0');
+        ctx.fillStyle = g; path(s); ctx.fill();
+        ctx.strokeStyle = 'rgba(170,225,255,0.28)'; ctx.lineWidth = 2;
+        for (let k = 0; k < 3; k++) { const r = (t * 22 + k * R / 3) % (R * s); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); } // ripples
+      }
+    }
+    if (this.newIce > 0) { // the hole's fresh ice, settling into the old sheet
+      ctx.fillStyle = this.freshIce(ctx, this.newIce); path(1); ctx.fill();
+      ctx.strokeStyle = `rgba(255,255,255,${this.newIce * 0.7})`; ctx.lineWidth = 3; path(1); ctx.stroke();
+    }
+    for (const s of this.sinks) { // rings where a bolt went under (and the bolt itself going down, flat view)
+      const f = s.t / LAKE.sink;
+      ctx.strokeStyle = `rgba(200,240,255,${1 - f})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 8 + f * 26, 0, Math.PI * 2); ctx.stroke();
+      if (solid) { ctx.globalAlpha = 1 - f; drawNut(ctx, s.x, s.y, CFG.ballRadius * (1 - f * 0.6), s.rot + f * 3, '#5d6f80'); ctx.globalAlpha = 1; }
+    }
+    const w = this.windK();
+    if (w > 0) { // big pale chevrons sweeping across the floor, the way it blows
+      const h = ARENA.S / 2, W = this.wind;
+      ctx.strokeStyle = `rgba(255,255,255,${0.32 * w})`; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let row = -4; row <= 4; row++) for (let col = 0; col < 7; col++) {
+        const along = ((t * 460 + col * 170 + (row & 1) * 85) % 1190) - 595, side = row * 95;
+        const cx = x + W.dx * along - W.dy * side, cy = y + W.dy * along + W.dx * side;
+        if (Math.abs(cx - x) > h - 30 || Math.abs(cy - y) > h - 30) continue;
+        const bx = cx - W.dx * 18, by = cy - W.dy * 18;
+        ctx.beginPath();
+        ctx.moveTo(bx - W.dy * 20, by + W.dx * 20); ctx.lineTo(cx, cy); ctx.lineTo(bx + W.dy * 20, by - W.dx * 20);
+        ctx.stroke();
+      }
+    }
+  }
+  build3d(R) {
+    const env = R.metalEnv(), ice = R.jungleMat({ name: 'Ice' }), o = { chunks: [], floes: [], nuts: [], streaks: [], flecks: [] };
+    const g = o.g = new THREE.Group();
+    at3(g, this.x, this.y);
+    R.root.add(g);
+    const shadow = s => { s.castShadow = s.receiveShadow = true; return s; };
+    // a glossy dark sheen over the water (the floor drawing has the water's colors)
+    o.water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r, 48), new THREE.MeshStandardMaterial({ color: '#0a2c44', transparent: true, opacity: 0.5,
+      roughness: 0.04, metalness: 0.6, envMap: env, envMapIntensity: 1.3, depthWrite: false }));
+    o.water.rotation.x = -Math.PI / 2; o.water.position.y = 0.6;
+    g.add(o.water);
+    for (let k = 0; k < 20; k++) { // broken slabs heaved up round the edge
+      const a = k / 20 * Math.PI * 2 + rand(-0.08, 0.08), e = this.edge[Math.round(a / (Math.PI * 2) * this.edge.length) % this.edge.length];
+      const s = shadow(new THREE.Mesh(new THREE.IcosahedronGeometry(rand(8, 14), 0), ice)), r = LAKE.r * e + rand(-3, 6);
+      s.scale.set(rand(0.9, 1.3), rand(0.28, 0.45), rand(0.7, 1));
+      s.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      s.rotation.set(rand(-0.4, 0.4), -a + rand(-0.5, 0.5), rand(-0.3, 0.3));
+      g.add(s);
+      o.chunks.push({ s, y: rand(1, 3), ph: rand(0, 6) });
+    }
+    for (let k = 0; k < 6; k++) { // floes bobbing in the water
+      const s = shadow(new THREE.Mesh(new THREE.CylinderGeometry(rand(9, 15), rand(10, 16), 3, 7), ice));
+      g.add(s);
+      o.floes.push({ s, a0: rand(0, Math.PI * 2), r0: rand(0.2, 0.62), sp: rand(0.15, 0.4) * (k % 2 ? 1 : -1) });
+    }
+    const steel = mat3('#7d8794', { metalness: 0.8, roughness: 0.35, envMap: env });
+    for (let k = 0; k < 4; k++) { // bolts going under
+      const s = new THREE.Mesh(new THREE.CylinderGeometry(CFG.ballRadius, CFG.ballRadius, 6, 6), steel);
+      s.visible = false;
+      g.add(s);
+      o.nuts.push(s);
+    }
+    for (let k = 0; k < 40; k++) { // the wind: long pale streaks and snow flying with it
+      const s = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0, depthWrite: false }));
+      R.root.add(s);
+      o.streaks.push({ s, along: Math.random(), side: rand(-1, 1), h: rand(8, 80), len: rand(50, 140), sp: rand(0.7, 1.2) });
+    }
+    for (let k = 0; k < 60; k++) {
+      const s = R.halo('#ffffff', rand(6, 11));
+      R.root.add(s);
+      o.flecks.push({ s, along: Math.random(), side: rand(-1, 1), h: rand(5, 90), sp: rand(0.8, 1.4), ph: rand(0, 6) });
+    }
+    return o;
+  }
+  place3d(R, o) {
+    const t = this.m.time, open = this.state === 'open' || this.state === 'wind', s = open ? 1 - this.freeze : 0;
+    o.water.visible = s > 0.01;
+    o.water.scale.setScalar(Math.max(0.01, s));
+    for (const c of o.chunks) { // (they settle back down as it freezes over)
+      c.s.visible = open && this.freeze < 0.98;
+      c.s.position.y = (c.y + Math.sin(t * 2 + c.ph) * 0.6) * (1 - this.freeze) - this.freeze * 3;
+    }
+    for (const f of o.floes) {
+      f.s.visible = s > 0.35;
+      const a = f.a0 + t * f.sp, r = LAKE.r * s * f.r0;
+      f.s.position.set(Math.cos(a) * r, 0.8 + Math.sin(t * 1.7 + f.a0) * 0.5, Math.sin(a) * r);
+      f.s.rotation.set(Math.sin(t * 1.3 + f.a0) * 0.06, a * 1.3, 0);
+    }
+    o.nuts.forEach((n, k) => {
+      const sk = this.sinks[this.sinks.length - 1 - k];
+      n.visible = !!sk;
+      if (!sk) return;
+      const f = sk.t / LAKE.sink;
+      n.position.set(sk.x - this.x, 5 - f * 11, sk.y - this.y);
+      n.rotation.set(f * 1.1, sk.rot, f * 0.7);
+      n.scale.setScalar(1 - f * 0.4);
+    });
+    const w = this.windK(), W = this.wind, h = ARENA.S / 2, L = ARENA.S * 1.5;
+    const fly = (e, speed, hgt) => { // where a streak or fleck is along the wind (null: outside the arena)
+      const fr = (t * e.sp * speed + e.along) % 1, along = fr * L - L / 2, side = e.side * h * 1.25;
+      const px = W.dx * along - W.dy * side, py = W.dy * along + W.dx * side;
+      if (Math.abs(px) > h - 10 || Math.abs(py) > h - 10) return null;
+      at3(e.s, this.x + px, this.y + py, hgt);
+      return fr;
+    };
+    for (const e of o.streaks) {
+      const fr = w > 0.02 ? fly(e, 0.65, e.h) : null;
+      e.s.visible = fr !== null;
+      if (fr === null) continue;
+      e.s.rotation.set(0, -W.a, 0);
+      e.s.scale.set(e.len * (0.4 + w * 0.6), 1.4, 1.4);
+      e.s.material.opacity = w * 0.6 * Math.sin(Math.PI * fr);
+    }
+    for (const e of o.flecks) {
+      const fr = w > 0.02 ? fly(e, 0.8, e.h + Math.sin(t * 5 + e.ph) * 6) : null;
+      e.s.visible = fr !== null;
+      if (fr !== null) e.s.material.opacity = w * 0.9 * Math.sin(Math.PI * fr);
+    }
+  }
+}
+
+// ---------- the Bomb Foundry: the erupting corners ----------
+// Each corner pillar cups a pool of lava. Now and then one of them (never the same one twice running) rumbles: its
+// lava glows hotter, the ground shakes and dashed lines show the five ways it will fire. Then it ERUPTS: a fountain
+// of lava out of its top, and five new bolts shot out one after another, sweeping across the field in a fan.
+// speed: the top speed a shot may reach (x the difficulty's cap); kick: how much faster than a normal launch it blasts out
+const ERUPT = { first: 8, every: [10, 14], warn: 2.2, gap: 0.35, bolts: 5, fan: 0.3, speed: 0.9, kick: 1.6 };
+ERUPT.blast = ERUPT.gap * ERUPT.bolts + 0.8; // (the fountain: through every shot, then dying down)
+class SkyEruption {
+  constructor(m) {
+    this.m = m;
+    this.state = 'idle'; this.t = ERUPT.first;
+    this.k = -1;     // the corner rumbling or erupting
+    this.blast = 0;  // seconds left of the fountain
+    this.bombs = []; // lava blobs flung out of it (3D): { a, sp, up, t }
+  }
+  pillar() { return this.m.pillars[this.k]; }
+  dirs() { // the five ways it fires: a fan centred on the middle of the field
+    const pl = this.pillar(), a0 = Math.atan2(-pl.sy, -pl.sx);
+    return Array.from({ length: ERUPT.bolts }, (_, j) => a0 + (j - (ERUPT.bolts - 1) / 2) * ERUPT.fan);
+  }
+  update(dt) {
+    const m = this.m;
+    this.blast = Math.max(0, this.blast - dt);
+    this.kick = Math.max(0, (this.kick || 0) - dt * 4); // (each shot: the fountain surges)
+    for (const b of this.bombs) b.t += dt;
+    this.bombs = this.bombs.filter(b => b.t < 1.6);
+    this.t -= dt;
+    if (this.state === 'idle' && this.t <= 0) {
+      const ks = [0, 1, 2, 3].filter(k => k !== this.k);
+      this.k = pick(ks); this.state = 'warn'; this.t = ERUPT.warn;
+      const pl = this.pillar();
+      m.text(pl.x - pl.sx * 110, pl.y - pl.sy * 110, 'ERUPTING!', '#ff7a2f', ERUPT.warn, 26);
+      m.tip('erupt', pl.x - pl.sx * 150, pl.y - pl.sy * 150, 10, 'ERUPTION', 'This corner is about to blow and shoot out a burst of bolts!', '#ff7a2f', ERUPT.warn + 1);
+      Sound.fx('charge', 0.9); Sound.fx('erupt', 0.4);
+    } else if (this.state === 'warn') {
+      m.shake = Math.max(m.shake, 2 + 3 * (1 - this.t / ERUPT.warn));
+      const pl = this.pillar();
+      if (Math.random() < dt * 14) m.burst(pl.x - pl.sx * rand(40, 70), pl.y - pl.sy * rand(40, 70), pick(['#ff7a2f', '#ffb347']), 3, 120);
+      if (this.t <= 0) this.erupt();
+    } else if (this.state === 'firing' && this.t <= 0) { // the next bolt, sweeping across the fan
+      this.fire(this.dirs()[this.shot]);
+      if (++this.shot >= ERUPT.bolts) { this.state = 'idle'; this.t = rand(...ERUPT.every); }
+      else this.t = ERUPT.gap;
+    }
+  }
+  fire(a) { // one bolt out of the pillar's side, with a kick of lava
+    const m = this.m, pl = this.pillar(), out = CFG.pillar + CFG.ballRadius + 8;
+    const speed = Math.min(m.speedCap() * ERUPT.speed, ERUPT.kick * CFG.ballSpeed * PACE.launch[m.difficulty] * (1 + m.time / CFG.spawnRamp));
+    const x = pl.x + Math.cos(a) * out, y = pl.y + Math.sin(a) * out;
+    m.burst(x, y, '#ff7a2f', 14, 280); m.burst(x, y, '#ffe066', 6, 200);
+    m.shake = Math.max(m.shake, 5);
+    this.kick = 1;
+    Sound.fx('cannon', 0.8);
+    // (only while the field has room: the difficulty's cap, plus its burst allowance)
+    const room = m.fieldCount() < Math.min(SKY_BURST_MAX, m.boltCap(99) + BOLTS.burst[m.difficulty]);
+    if (room && m.endTimer <= 0 && m.alivePlayers().length) m.spawnBall(x, y, Math.cos(a) * speed, Math.sin(a) * speed, -1, true);
+  }
+  erupt() {
+    const m = this.m, pl = this.pillar();
+    this.state = 'firing'; this.shot = 0; this.t = 0.15; this.blast = ERUPT.blast;
+    m.shake = Math.max(m.shake, 10);
+    const [mx, my] = [pl.x - pl.sx * 60, pl.y - pl.sy * 60];
+    m.burst(mx, my, '#ff7a2f', 40, 420); m.burst(mx, my, '#ffe066', 20, 300);
+    m.rings.push({ x: mx, y: my, r: 20, max: 220, color: '#ff7a2f' });
+    m.text(mx - pl.sx * 50, my - pl.sy * 50, 'ERUPTION!', '#ffb347', 1, 30);
+    Sound.fx('erupt');
+    this.bombs = Array.from({ length: 22 }, () => ({ a: rand(0, Math.PI * 2), sp: rand(60, 220), up: rand(320, 520), t: rand(-1.8, 0) })); // (flung out all through it)
+  }
+  draw(ctx) { // (flat on the floor: the same in both views) the warning: a pulsing ring and the lines it will fire along
+    if (this.state !== 'warn' && this.state !== 'firing') return;
+    const pl = this.pillar(), t = this.m.time, k = this.state === 'warn' ? 1 - this.t / ERUPT.warn : 1, out = CFG.pillar + 10;
+    ctx.strokeStyle = `rgba(255,122,47,${0.45 + Math.sin(t * 22) * 0.35})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(pl.x, pl.y, CFG.pillar + 14 + Math.sin(t * 22) * 4, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
+    for (const a of this.dirs().slice(this.state === 'firing' ? this.shot : 0)) { // (the shots still to come)
+      ctx.beginPath(); ctx.moveTo(pl.x + Math.cos(a) * out, pl.y + Math.sin(a) * out);
+      ctx.lineTo(pl.x + Math.cos(a) * (out + 90 + 120 * k), pl.y + Math.sin(a) * (out + 90 + 120 * k)); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  build3d(R) { // per corner: a glow over its pool; one fountain and its lava blobs, moved to whichever corner erupts
+    const glows = this.m.pillars.map(pl => {
+      const halo = R.halo('#ff7a2f', 240), light = new THREE.PointLight('#ff6a20', 0, 420, 2);
+      at3(halo, pl.x, pl.y, 112); at3(light, pl.x, pl.y, 150);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(92, 40), new THREE.MeshBasicMaterial({ color: '#ffc04a', transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending }));
+      pool.rotation.x = -Math.PI / 2;
+      at3(pool, pl.x, pl.y, 103); // (over the pillar's lava pool: it boils up white-hot before it blows)
+      R.root.add(halo, light, pool);
+      return { halo, light, pool };
+    });
+    const g = new THREE.Group();
+    const colMat = new THREE.MeshBasicMaterial({ color: '#ff8c3a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(22, 46, 1, 20, 1, true), colMat);
+    const coreMat = new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(9, 24, 1, 16, 1, true), coreMat);
+    g.add(column, core);
+    const blobMat = new THREE.MeshBasicMaterial({ color: '#ff7a2f' }), hotMat = new THREE.MeshBasicMaterial({ color: '#ffd27a' });
+    const blobs = Array.from({ length: 22 }, (_, k) => {
+      const s = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(4, 8), 1), k % 3 ? blobMat : hotMat);
+      g.add(s);
+      return s;
+    });
+    R.root.add(g);
+    return { glows, g, column, colMat, core, coreMat, blobs };
+  }
+  place3d(R, o) {
+    const t = this.m.time, warn = this.state === 'warn';
+    o.glows.forEach((gl, k) => {
+      const on = k === this.k ? (warn ? 0.5 + 0.5 * (1 - this.t / ERUPT.warn) + Math.sin(t * 22) * 0.2 : this.blast / ERUPT.blast) : 0;
+      gl.halo.material.opacity = 0.25 + on * 0.75;
+      gl.light.intensity = 0.4 + on * 4;
+      gl.pool.material.opacity = Math.min(1, on * 0.9);
+    });
+    o.g.visible = this.blast > 0 || this.bombs.length > 0;
+    if (!o.g.visible) return;
+    const pl = this.pillar(), f = this.blast / ERUPT.blast, h = 320 * Math.sin(Math.min(1, (1 - f) * 3) * Math.PI / 2) * Math.min(1, f * 2.5);
+    at3(o.g, pl.x, pl.y, 104);
+    for (const [mesh, mat, w] of [[o.column, o.colMat, 1], [o.core, o.coreMat, 0.8]]) {
+      mesh.visible = h > 2;
+      const kw = w * (0.8 + Math.sin(t * 40) * 0.08 + this.kick * 0.5);
+      const hh = h * w * (1 + this.kick * 0.3);
+      mesh.scale.set(kw, hh, kw);
+      mesh.position.y = hh / 2;
+      mat.opacity = 0.85 * Math.min(1, f * 2);
+    }
+    o.blobs.forEach((s, k) => { // flung up and out, falling back down onto the field round the corner
+      const b = this.bombs[k];
+      s.visible = !!b && b.t > 0;
+      if (!s.visible) return;
+      const y = b.up * b.t - 500 * b.t * b.t;
+      if (y < -104) { s.visible = false; return; }
+      s.position.set(Math.cos(b.a) * b.sp * b.t, y, Math.sin(b.a) * b.sp * b.t);
+    });
+  }
+}
+
+// ---------- the Eclipse Temple: the black hole ----------
+// A living black hole. It drifts round the arena, breathing bigger and smaller, and bends every bolt passing near
+// toward itself (harder the closer). A bolt that falls into its core is swallowed and KEPT (pips round it count
+// them; it swells with each), while a fresh bolt comes in to replace it. Once it holds WELL.feed[difficulty] it goes
+// critical (it shudders and flashes for WELL.warn seconds), then SUPERNOVA: it blasts every bolt nearby away and
+// sprays the ones it ate out in a ring, collapses, and a few seconds later reopens somewhere else (a marker shows
+// where, just before). If it goes too long without filling up it blinks: collapses, taking its meal along, and
+// pops up elsewhere. The Gravity Surge event makes it pull twice as hard and swell for a few seconds.
+const WELL = { feed: [3, 3, 4], warn: 1.6, gone: 3.2, blinkAfter: 15, speed: 38, core: 25, reach: 230, pull: 600, roam: 210 };
+class SkyWell {
+  constructor(m) {
+    Object.assign(this, { m, x: ARENA.CX, y: ARENA.CY, tx: ARENA.CX, ty: ARENA.CY, core: WELL.core, reach: WELL.reach,
+      pull: WELL.pull, surge: 0, a: 0, state: 'open', t: 0, grow: 1, size: 1, eaten: [], nx: 0, ny: 0 });
+  }
+  get need() { return WELL.feed[this.m.difficulty] || 4; }
+  spot() { // somewhere new, clear of the middle of where it was
+    const R = WELL.roam;
+    for (let k = 0; k < 12; k++) {
+      const x = ARENA.CX + rand(-R, R), y = ARENA.CY + rand(-R, R);
+      if (Math.hypot(x - this.x, y - this.y) > 180) return [x, y];
+    }
+    return [ARENA.CX, ARENA.CY];
+  }
+  update(dt) {
+    const m = this.m;
+    this.surge = Math.max(0, this.surge - dt);
+    this.t += dt;
+    this.a += dt * (this.state === 'critical' ? 7 : this.surge > 0 ? 3 : 1.4);
+    if (this.state === 'open') {
+      // drift toward a waypoint, picking a new one on arrival
+      const dx = this.tx - this.x, dy = this.ty - this.y, d = Math.hypot(dx, dy);
+      if (d < 8) [this.tx, this.ty] = this.spot();
+      else { const s = Math.min(d, WELL.speed * dt); this.x += dx / d * s; this.y += dy / d * s; }
+      this.grow = Math.min(1, this.grow + dt * 1.6); // (opening up)
+      if (this.eaten.length >= this.need) { this.state = 'critical'; this.t = 0; m.text(this.x, this.y - 60, 'CRITICAL!', '#ff5d8f', 1.2, 26); Sound.fx('charge', 1); }
+      else if (this.t > WELL.blinkAfter) { this.state = 'blink'; this.t = 0; }
+    } else if (this.state === 'critical') {
+      m.shake = Math.max(m.shake, 2 + this.t * 3);
+      if (this.t >= WELL.warn) this.supernova();
+    } else if (this.state === 'blink') { // shrinks away, then pops up somewhere else with its meal
+      this.grow = Math.max(0, this.grow - dt * 3);
+      if (this.grow <= 0) { [this.x, this.y] = this.spot(); [this.tx, this.ty] = this.spot(); this.state = 'open'; this.t = 0; m.burst(this.x, this.y, '#c77dff', 20, 240); Sound.fx('swallow', 0.6); }
+    } else if (this.state === 'gone') {
+      if (this.t >= WELL.gone) { this.x = this.nx; this.y = this.ny; [this.tx, this.ty] = this.spot(); this.state = 'open'; this.t = 0; this.grow = 0;
+        m.burst(this.x, this.y, '#c77dff', 26, 300); m.rings.push({ x: this.x, y: this.y, r: 10, max: 160, color: '#c77dff' }); Sound.fx('swallow', 0.9); }
+    }
+    // its size: breathing, swelling with each bolt it holds (and in a surge), a shudder when critical
+    const breathe = 1 + Math.sin(m.time * 0.9) * 0.18, fed = 1 + this.eaten.length * 0.09, sw = this.surge > 0 ? 1.25 : 1;
+    const shiver = this.state === 'critical' ? 1 + Math.sin(m.time * 40) * 0.08 + this.t * 0.15 : 1;
+    this.size = (this.state === 'gone' ? 0 : this.grow) * breathe * fed * sw * shiver;
+    this.core = WELL.core * Math.max(0.2, this.size);
+    this.reach = WELL.reach * Math.max(0.2, this.size);
+    for (const b of this.eaten) { b.x = this.x; b.y = this.y; } // (carried inside it)
+  }
+  supernova() {
+    const m = this.m, n = this.eaten.length, a0 = rand(0, Math.PI * 2);
+    for (const b of m.balls) { // everything near is blasted away
+      if (b.inWell > 0 || b.held || b.grab || b.scoring !== -1) continue;
+      const dx = b.x - this.x, dy = b.y - this.y, d = Math.hypot(dx, dy);
+      if (d > 230 || d < 1) continue;
+      const sp = Math.min(m.speedCap(), Math.max(Math.hypot(b.vx, b.vy), 360) * 1.2);
+      b.vx = dx / d * sp; b.vy = dy / d * sp; b.curve = null;
+    }
+    this.eaten.forEach((b, k) => { // and the meal sprays out in an even ring
+      const a = a0 + k * Math.PI * 2 / n, sp = m.speedCap() * 0.75, out = this.core + b.r + 6;
+      b.inWell = 0; b.extra = true; // (they're a burst: once they're scored, the field settles back to its usual count)
+      b.x = this.x + Math.cos(a) * out; b.y = this.y + Math.sin(a) * out;
+      b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.trail = [];
+    });
+    this.eaten = [];
+    m.shake = Math.max(m.shake, 14);
+    m.burst(this.x, this.y, '#ffffff', 30, 420);
+    m.burst(this.x, this.y, '#ff5d8f', 40, 520);
+    m.burst(this.x, this.y, '#c77dff', 40, 360);
+    m.rings.push({ x: this.x, y: this.y, r: 20, max: 380, color: '#ff9ed0' });
+    m.text(this.x, this.y - 60, 'SUPERNOVA!', '#ff9ed0', 1.4, 34);
+    Sound.fx('erupt');
+    this.state = 'gone'; this.t = 0;
+    [this.nx, this.ny] = this.spot();
+  }
+  event(name) { if (name === 'surge') this.surge = 5; }
+  active() { return this.state === 'open' || this.state === 'critical'; }
+  floor(b, dt) {
+    if (b.inWell > 0 || !this.active()) return false;
+    const dx = this.x - b.x, dy = this.y - b.y, d = Math.hypot(dx, dy);
+    if (d >= this.reach || d < 1) return false;
+    const f = this.pull * (this.surge > 0 ? 2 : 1) * (1 - d / this.reach) ** 1.5 * dt / d;
+    b.vx += dx * f; b.vy += dy * f;
+    return true;
+  }
+  collide(b) {
+    if (b.inWell > 0 || this.state !== 'open' || Math.hypot(b.x - this.x, b.y - this.y) > this.core) return;
+    b.inWell = 1; // kept until the supernova (Match.updateSpawning sends in a replacement meanwhile)
+    b.vx = b.vy = 0;
+    b.curve = null; b.spin = 0;
+    this.eaten.push(b);
+    this.t = Math.min(this.t, WELL.blinkAfter - 6); // (a meal keeps it here a little longer)
+    this.m.burst(this.x, this.y, '#ff9ed0', 14, 160);
+    this.m.text(this.x, this.y - 46, `${this.eaten.length}/${this.need}`, '#ff9ed0', 0.8, 24);
+    Sound.fx('swallow', 0.8);
+  }
+  draw(ctx, solid) {
+    const t = this.m.time, { x, y } = this;
+    if (this.state === 'gone') { // where it will reopen: a ring closing in, for the last moments
+      const left = WELL.gone - this.t;
+      if (left < 1.6) {
+        const k = left / 1.6;
+        ctx.strokeStyle = `rgba(199,125,255,${0.8 - k * 0.5})`; ctx.lineWidth = 4; ctx.setLineDash([12, 10]);
+        ctx.beginPath(); ctx.arc(this.nx, this.ny, 30 + k * 90, t * 2, t * 2 + Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      return;
+    }
+    const crit = this.state === 'critical', flash = crit && Math.floor(t * 12) % 2;
+    const g = ctx.createRadialGradient(x, y, this.core, x, y, this.reach); // the swirl of its pull on the floor
+    g.addColorStop(0, flash ? 'rgba(255,93,143,0.6)' : `rgba(199,125,255,${this.surge > 0 ? 0.45 : 0.28})`); g.addColorStop(1, 'rgba(199,125,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, this.reach, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,158,208,0.35)';
+    ctx.lineWidth = 3;
+    for (let k = 0; k < 5; k++) {
+      const r = this.core + ((k / 5 + t * 0.25) % 1) * (this.reach - this.core); // arcs sliding inward
+      ctx.globalAlpha = 0.6 * (r / this.reach);
+      ctx.beginPath(); ctx.arc(x, y, this.reach + this.core - r, this.a + k, this.a + k + 2.4); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // its meal: a pip round it for each bolt it can hold, lit for each it has
+    const n = this.need, pr = this.core + 26;
+    for (let k = 0; k < n; k++) {
+      const a = -Math.PI / 2 + (k - (n - 1) / 2) * 0.42, full = k < this.eaten.length;
+      ctx.fillStyle = full ? (flash ? '#ffffff' : '#ff5d8f') : 'rgba(255,255,255,0.18)';
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * pr, y + Math.sin(a) * pr, full ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+    }
+    if (crit) { // the blast radius, closing in
+      ctx.strokeStyle = flash ? '#ffffff' : '#ff5d8f'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(x, y, 230 * (1 - this.t / WELL.warn * 0.4), 0, Math.PI * 2); ctx.stroke();
+    }
+    if (!solid) return;
+    ctx.fillStyle = '#05030a';
+    ctx.beginPath(); ctx.arc(x, y, this.core, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ff9ed0';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  build3d(R) {
+    const g = new THREE.Group();
+    const hole = new THREE.Mesh(new THREE.SphereGeometry(this.core, 24, 16), new THREE.MeshBasicMaterial({ color: 0x020104 }));
+    hole.position.y = 26;
+    const c = document.createElement('canvas'); // the glowing disc of stuff falling in
+    c.width = c.height = 256;
+    const gc = c.getContext('2d'), gr = gc.createRadialGradient(128, 128, 30, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(255,230,250,1)'); gr.addColorStop(0.3, 'rgba(255,120,200,0.9)'); gr.addColorStop(0.65, 'rgba(150,80,255,0.5)'); gr.addColorStop(1, 'rgba(80,40,160,0)');
+    gc.fillStyle = gr; gc.fillRect(0, 0, 256, 256);
+    gc.strokeStyle = 'rgba(255,255,255,0.35)'; gc.lineWidth = 3;
+    for (let k = 0; k < 6; k++) { gc.beginPath(); gc.arc(128, 128, 40 + k * 14, k, k + 2); gc.stroke(); }
+    const diskMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const disk = new THREE.Mesh(new THREE.RingGeometry(this.core * 1.05, this.core * 3.6, 64), diskMat);
+    disk.rotation.x = -Math.PI / 2 + 0.35;
+    disk.position.y = 26;
+    const glow = R.halo('#c77dff', 150);
+    glow.position.y = 26;
+    const light = new THREE.PointLight('#c77dff', 1.2, 320);
+    light.position.y = 50;
+    g.add(hole, disk, glow, light);
+    at3(g, this.x, this.y);
+    R.root.add(g);
+    return { g, disk, light, diskMat };
+  }
+  place3d(R, o) {
+    const crit = this.state === 'critical', s = Math.max(0.001, this.size);
+    at3(o.g, this.x, this.y);
+    o.g.scale.setScalar(s);
+    o.g.visible = this.size > 0.02;
+    o.disk.rotation.z = this.a;
+    o.diskMat.color.set(crit && Math.floor(this.m.time * 12) % 2 ? '#ff5d8f' : '#ffffff');
+    o.light.intensity = crit ? 3 + Math.sin(this.m.time * 30) : this.surge > 0 ? 2.2 + Math.sin(this.m.time * 12) * 0.5 : 1.2;
+  }
+}
+
+// ---------- Lights Out: warp gates ----------
+// One linked pair at a time. It opens at two spots far apart (sparks show where, just before), stays a while, then
+// collapses, and the next pair opens somewhere else (the colors take turns). A bolt rolling into one comes out of its
+// twin, still going the same way.
+const GATES = { open: [8, 11], shut: [2, 3], grow: 0.5 };
+class SkyGates {
+  constructor(m) {
+    this.m = m;
+    this.list = [0, 1].map(() => ({ x: ARENA.CX, y: ARENA.CY, r: 17, pair: 0, flash: 0, a: rand(0, 6), s: 0 }));
+    this.list.forEach((gt, k) => { gt.twin = this.list[k ^ 1]; });
+    this.state = 'shut'; this.t = 1.5; this.pair = 1;
+    this.place();
+  }
+  place() { // two spots well apart, clear of the beacons and the middle
+    const m = this.m, ok = (x, y) => Math.hypot(x - ARENA.CX, y - ARENA.CY) > 90 && m.bumpers.every(bp => Math.hypot(bp.x - x, bp.y - y) > 70);
+    for (let k = 0; k < 40; k++) {
+      const a = [ARENA.CX + rand(-230, 230), ARENA.CY + rand(-230, 230)], b = [ARENA.CX + rand(-230, 230), ARENA.CY + rand(-230, 230)];
+      if (ok(...a) && ok(...b) && Math.hypot(a[0] - b[0], a[1] - b[1]) > 260) { [this.list[0].x, this.list[0].y] = a; [this.list[1].x, this.list[1].y] = b; return; }
+    }
+  }
+  update(dt) {
+    this.t -= dt;
+    if (this.state === 'shut' && this.t <= 0) { this.state = 'opening'; this.pair ^= 1; for (const g of this.list) g.pair = this.pair; Sound.fx('warp', 0.5); }
+    else if (this.state === 'opening') { for (const g of this.list) g.s = Math.min(1, g.s + dt / GATES.grow); if (this.list[0].s >= 1) { this.state = 'open'; this.t = rand(...GATES.open); } }
+    else if (this.state === 'open' && this.t <= 0) this.state = 'closing';
+    else if (this.state === 'closing') { for (const g of this.list) g.s = Math.max(0, g.s - dt / GATES.grow); if (this.list[0].s <= 0) { this.state = 'shut'; this.t = rand(...GATES.shut); this.place(); } }
+    for (const g of this.list) { g.flash = Math.max(0, g.flash - dt); g.a += dt * 3; }
+    for (const b of this.m.balls) if (b.warpT > 0) b.warpT -= dt;
+  }
+  collide(b) {
+    if (b.warpT > 0 || this.state !== 'open') return;
+    for (const g of this.list) {
+      if (Math.hypot(b.x - g.x, b.y - g.y) > g.r) continue;
+      const tw = g.twin, sp = Math.hypot(b.vx, b.vy) || 1;
+      b.x = tw.x + b.vx / sp * (tw.r + b.r + 4);
+      b.y = tw.y + b.vy / sp * (tw.r + b.r + 4);
+      b.warpT = 0.6;
+      b.trail = [];
+      g.flash = tw.flash = 0.3;
+      this.m.burst(g.x, g.y, this.color(g), 12, 180);
+      this.m.burst(b.x, b.y, this.color(g), 12, 180);
+      Sound.fx('warp', 0.8);
+      return;
+    }
+  }
+  color(g) { return g.pair ? '#ffa94d' : '#5eead4'; }
+  draw(ctx) { // (flat on the floor: the same in both views)
+    const t = this.m.time;
+    for (const g of this.list) {
+      const c = this.color(g);
+      if (this.state === 'shut') { // sparks where the next pair will open, just before
+        if (this.t < 1) { ctx.fillStyle = this.pair ? '#5eead4' : '#ffa94d'; for (let k = 0; k < 5; k++) { const a = t * 6 + k * 1.26, r = 10 + (k % 2) * 10; ctx.beginPath(); ctx.arc(g.x + Math.cos(a) * r, g.y + Math.sin(a) * r, 2.5, 0, Math.PI * 2); ctx.fill(); } }
+        continue;
+      }
+      ctx.save(); ctx.translate(g.x, g.y); ctx.scale(g.s, g.s); ctx.translate(-g.x, -g.y);
+      ctx.fillStyle = 'rgba(5,6,15,0.85)';
+      ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 6, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.shadowColor = c; ctx.shadowBlur = 18;
+      ctx.strokeStyle = g.flash > 0 ? '#ffffff' : c;
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 2.5;
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(g.x, g.y, g.r * (0.3 + k * 0.22), g.a + k * 2, g.a + k * 2 + 2.6); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+  build3d(R) {
+    return this.list.map(g => {
+      const c = this.color(g), grp = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({ color: c });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(g.r + 6, 3.5, 10, 36), ringMat);
+      ring.position.y = g.r + 10;
+      // (it stands up facing the arena's middle)
+      grp.rotation.y = Math.atan2(ARENA.CX - g.x, ARENA.CY - g.y);
+      const swirl = new THREE.Mesh(new THREE.CircleGeometry(g.r + 4, 32), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+      swirl.position.y = g.r + 10;
+      if (R.mirrorMat && this.m.stage.theme === 'mirror') { const mir = new THREE.Mesh(new THREE.CircleGeometry(g.r + 5, 32), R.mirrorMat); mir.position.set(0, g.r + 10, -0.6); mir.userData.shared = true; mir.userData.ownGeo = true; grp.add(mir); } // (the Hall of Mirrors: a magic mirror)
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(10, 14, 8, 12), mat3('#2a2f40', { metalness: 0.6 }));
+      foot.position.y = 4;
+      const halo = R.halo(c, 110);
+      halo.position.y = g.r + 10;
+      grp.add(ring, swirl, foot, halo);
+      at3(grp, g.x, g.y);
+      R.root.add(grp);
+      return { grp, ring, ringMat, swirl, swirlMat: swirl.material, halo, g };
+    });
+  }
+  place3d(R, parts) {
+    for (const p of parts) {
+      const g = p.g, c = this.color(g);
+      p.grp.visible = g.s > 0.02;
+      if (!p.grp.visible) continue;
+      at3(p.grp, g.x, g.y);
+      p.grp.rotation.y = Math.atan2(ARENA.CX - g.x, ARENA.CY - g.y);
+      p.grp.scale.setScalar(Math.max(0.01, g.s));
+      p.swirlMat.color.set(c);
+      p.halo.material.color && p.halo.material.color.set(c);
+      p.ring.rotation.z = g.a;
+      p.ringMat.color.set(g.flash > 0 ? '#ffffff' : c);
+      p.swirl.scale.setScalar(1 + Math.sin(p.g.a * 2) * 0.06);
+    }
+  }
+}
+
+// ---------- Neon World: the lights ----------
+// The whole arena glows in one neon color pair (its strips, LEDs, floor grid, a colored light flooding the deck, the
+// bolts' glow) out in a synthwave world (a glowing grid to the horizon, a neon skyline, a striped sun). Now and then the
+// neon stutters (a few slow, soft dips) and fades into a NEW color pair. Every cutEvery-th time it's a
+// POWER CUT instead: after the strobe it all goes dark for a few seconds (only the bots' headlights show the bolts),
+// then flickers back on in a new color.
+// first/every: seconds before the first shift and between shifts; strobe: how long it flickers; cut: how long a power
+// cut stays dark; back: its flicker coming back on.
+// floor / lamp / bolt: what does NOT shift color, so bolts always stand out from the floor: the floor's art (its grid
+// and traces) and the light over the deck keep one cool color pair, and the bolts glow near-white.
+// pulse / depth: the stutter's soft dips per second (kept well under the 3-flashes-a-second photosensitivity limit)
+// and how far each dips; colors fade into each other, never jump.
+const NEON = { first: [7, 9], every: [9, 13], strobe: 1.4, cutEvery: 3, cut: [3.5, 4.5], back: 0.9, pulse: 2, depth: 0.45,
+  floor: ['#2f6bff', '#8a4dff'], lamp: '#b9b4ff', bolt: '#eaf2ff',
+  colors: [['#00f0ff', '#ff2fd6'], ['#ff2fd6', '#00f0ff'], ['#7dff3a', '#9b5cff'], ['#ffb020', '#ff3b8b'], ['#9b5cff', '#3affc8'], ['#ff3355', '#ffd23f']] };
+const neonMix = (a, b, k) => { // blend two '#rrggbb' colors
+  const p = (h, i) => parseInt(h.slice(i, i + 2), 16), c = i => Math.round(p(a, i) + (p(b, i) - p(a, i)) * k).toString(16).padStart(2, '0');
+  return '#' + c(1) + c(3) + c(5);
+};
+class SkyNeon {
+  constructor(m) {
+    Object.assign(this, { m, ci: 0, next: 0, state: 'on', t: rand(...NEON.first), n: 0, cut: false });
+    this.glow = m.neonGlow = { color: NEON.colors[0][0], color2: NEON.colors[0][1], level: 1 };
+  }
+  intro() {
+    this.m.tip('neon', ARENA.CX, ARENA.CY, 40, 'INSIDE THE ARCADE', 'The lights flicker into new colors. Every third time the POWER CUTS OUT: watch the headlights!', '#00f0ff', this.m.countdown + 3.5);
+  }
+  set(ci, level) { const [a, b] = NEON.colors[ci]; Object.assign(this.glow, { color: a, color2: b, level }); }
+  update(dt) {
+    const m = this.m, N = NEON, t = m.time;
+    this.t -= dt;
+    if (this.state === 'on') {
+      this.set(this.ci, 1);
+      if (this.t > 0) return;
+      this.n++; this.cut = this.n % N.cutEvery === 0;
+      do this.next = Math.floor(rand(0, N.colors.length)); while (this.next === this.ci);
+      this.state = 'strobe'; this.t = N.strobe;
+      m.text(ARENA.CX, ARENA.CY - 140, this.cut ? 'POWER CUT!' : 'COLOR SHIFT!', this.cut ? '#ffffff' : NEON.colors[this.next][0], N.strobe + 0.8, 28);
+      Sound.fx('shortOut');
+    } else if (this.state === 'strobe' || this.state === 'back') { // stuttering: slow, soft pulses (photosensitive-safe)
+      const dur = this.state === 'strobe' ? N.strobe : N.back, e = Math.min(dur, dur - this.t), u = e / dur;
+      const ease = u * u * (3 - 2 * u), dip = N.depth * Math.sin(Math.PI * u) * (0.5 - 0.5 * Math.cos(2 * Math.PI * N.pulse * e)); // (no dip at either end: no jump)
+      if (this.state === 'back') this.glow.level = ease * (1 - dip); // (powering back up, in the new colors)
+      else if (this.cut) this.glow.level = (1 - ease) * (1 - dip); // (dying)
+      else { // fading into the new colors
+        const [a, b] = NEON.colors[this.ci], [c, d] = NEON.colors[this.next];
+        Object.assign(this.glow, { color: neonMix(a, c, ease), color2: neonMix(b, d, ease), level: 1 - dip });
+      }
+      if (this.t > 0) return;
+      if (this.state === 'strobe' && this.cut) { this.state = 'dark'; this.t = rand(...N.cut); this.set(this.next, 0); Sound.fx('shortOut'); }
+      else { this.state = 'on'; this.ci = this.next; this.t = rand(...N.every); this.set(this.ci, 1); Sound.power(); }
+    } else if (this.state === 'dark') { // pitch dark (no sparks: they'd be flashes)
+      this.set(this.next, 0);
+      if (this.t <= 0) { this.state = 'back'; this.t = N.back; }
+    }
+  }
+  collide() {}
+  draw() {} // (the floor's neon art reads the colors: Match.drawArena)
+  build3d(R) {
+    const scene = R.scene, B = { mats: [], skyline: [] };
+    // the light flooding the deck in the neon's color (one light, there from the start: no shader rebuilds later)
+    const lamp = new THREE.PointLight('#00f0ff', 0, 1700, 1.4);
+    lamp.position.set(0, 460, 60);
+    scene.add(lamp);
+    // the floor glows: its neon art lights itself up (dimming with the power)
+    const floor = R.root.children.find(o => o.material && o.material.map === R.floorTex);
+    if (floor) { floor.material.emissive = new THREE.Color('#ffffff'); floor.material.emissiveMap = R.floorTex; floor.material.emissiveIntensity = 0.9; }
+    if (R.homeOf(this.m)) return { lamp, floor, B }; // (the rest of the world is the arcade machine's: Render3D.buildArcade)
+    // the night: deep violet at the horizon to black overhead, a little haze far off
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 256;
+    const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#000000'); grad.addColorStop(0.55, '#0a0420'); grad.addColorStop(0.85, '#2a0a44'); grad.addColorStop(1, '#3a0e50');
+    g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
+    scene.background = new THREE.CanvasTexture(c);
+    scene.fog = new THREE.Fog('#12052a', 1900, 5000);
+    R.camera.far = 7000; R.camera.updateProjectionMatrix(); // (to the sun)
+    // the grid under the world, running off to the horizon
+    const grid = new THREE.GridHelper(10000, 64, '#ffffff', '#ffffff'); // (white: its material's color tints it)
+    grid.material.transparent = true; grid.material.opacity = 0.7;
+    grid.position.y = -150;
+    scene.add(grid);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(10000, 10000), new THREE.MeshBasicMaterial({ color: '#06020e' }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -152; // (dark under the grid: the sun sets behind it)
+    scene.add(ground);
+    // the striped synthwave sun sinking behind the far side
+    const sc = document.createElement('canvas');
+    sc.width = sc.height = 256;
+    const sg = sc.getContext('2d'), sgr = sg.createLinearGradient(0, 0, 0, 256);
+    sgr.addColorStop(0, '#ffe45e'); sgr.addColorStop(0.5, '#ff6a3d'); sgr.addColorStop(1, '#ff2fd6');
+    sg.fillStyle = sgr; sg.beginPath(); sg.arc(128, 128, 126, 0, Math.PI * 2); sg.fill();
+    sg.globalCompositeOperation = 'destination-out';
+    for (let k = 0; k < 8; k++) { const y = 140 + k * 15, h = 2 + k * 1.3; sg.fillRect(0, y, 256, h); }
+    const sun = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, fog: false, depthWrite: false }));
+    sun.position.set(200, 380, -4500); // (inside the camera's reach)
+    scene.add(sun);
+    const halo = R.halo('#ff4fa0', 4200);
+    halo.material.opacity = 0.4; halo.material.fog = false;
+    halo.position.set(200, 380, -4560);
+    scene.add(halo);
+    // the neon skyline: dark towers outlined in neon, on three sides (none in front of the camera, and a gap in the
+    // middle of the far side where the sun sets)
+    const rnd = R.seeded(9090), dark = new THREE.MeshBasicMaterial({ color: '#05030c' });
+    for (let k = 0; k < 60; k++) {
+      const a = -Math.PI / 2 + (rnd() - 0.5) * Math.PI * 1.5, r = 2700 + rnd() * 1500;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r * 0.9 - 300;
+      if (z > -300 && Math.abs(x) < 2400) continue;
+      if (z < -1500 && Math.abs(x - 200) < 1300) continue;
+      const w = 160 + rnd() * 260, d = 160 + rnd() * 260, h = 350 + rnd() * rnd() * 1700;
+      const geo = new THREE.BoxGeometry(w, h, d), body = new THREE.Mesh(geo, dark);
+      body.position.set(x, -150 + h / 2, z); body.rotation.y = rnd() * 0.6;
+      const pair = Math.floor(rnd() * 2), lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#00f0ff' }));
+      body.add(lines);
+      scene.add(body);
+      B.skyline.push({ mat: lines.material, pair, ph: rnd() * 6 });
+      if (rnd() < 0.5) { // a glowing band near its top
+        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 14, d + 4), new THREE.MeshBasicMaterial({ color: '#ff2fd6' }));
+        band.position.y = h / 2 - 40 - rnd() * 80; body.add(band);
+        B.skyline.push({ mat: band.material, pair: 1 - pair, ph: rnd() * 6 });
+      }
+    }
+    return { lamp, floor, grid, B };
+  }
+  place3d(R, o) {
+    const { color, color2, level } = this.glow, t = this.m.time;
+    o.lamp.color.set(NEON.lamp); o.lamp.intensity = 1.5 * level; // (one color: the deck doesn't change hue)
+    if (o.floor) o.floor.material.emissiveIntensity = 0.9 * level;
+    if (o.grid) o.grid.material.color.set(color).multiplyScalar(0.25 + 0.75 * level);
+    for (const s of o.B.skyline) s.mat.color.set(s.pair ? color2 : color).multiplyScalar((0.15 + 0.85 * level) * (0.75 + 0.25 * Math.sin(t * 1.3 + s.ph)));
+    if (R.neonAccent) R.neonAccent.color.set(color).multiplyScalar(0.05 + 0.95 * level);
+    for (const mo of R.mouths) {
+      mo.ringMat.color.set(color); mo.ringMat.emissive.set(color);
+      if (mo.halo) { mo.halo.material.color.set(color); mo.halo.visible = level > 0.3; }
+    }
+  }
+}
+
+// ---------- the Scrap Dig: the rising pyramid ----------
+// An old machine, a pyramid of rusty plates, sleeps under a sealed hatch in the middle of the dig's floor. Now and then the ground rumbles and
+// the hatch's seams glow (a warning), then the pyramid RISES out of the sand, slowly: its footprint at floor level
+// grows as more of it comes up, a diamond with its corners pointing at the four goals, so bolts glance off its
+// sloping sides toward the side walls. A bolt it comes up under is shoved out of the way. It stands a while, its
+// golden capstone shining, then sinks back down and sleeps again.
+// Once it's up, an iron door slides open in each of its four faces and it turns gun: one face at a time glows (a
+// warning, and a dashed aim streak on the floor) and shoots a bolt straight out, going round the faces; every fourth
+// shot all four fire at once (a volley, which may overfill the field for a moment). The doors
+// shut again before it sinks.
+// r: the footprint's corner-to-middle reach when it's all the way up; h: its full height (3D). open/shut: the doors'
+// slide (s); fire: between shots; charge: the glow before one; volley: every how many shots all four fire; cap: bolts
+// on the field it fills up to; speed: shot speed (of the arena's bolt speed).
+const PYRAMID = { r: 132, h: 150, first: [5, 7], warn: 1.6, rise: 6, stay: [11, 15], sink: 3.5, down: [7, 10],
+  open: 0.8, shut: 0.9, fire: 2.1, charge: 0.7, volley: 4, cap: 7, speed: 0.68 };
+const PYR_FACES = [0, 1, 2, 3].map(k => Math.PI / 4 + k * Math.PI / 2); // (the faces look at the arena's corners)
+class SkyPyramid {
+  constructor(m) {
+    Object.assign(this, { m, x: ARENA.CX, y: ARENA.CY, state: 'down', t: rand(...PYRAMID.first), k: 0, flash: 0,
+      door: 0, face: Math.floor(rand(0, 4)), shots: 0, gun: 0, glow: [0, 0, 0, 0] });
+  }
+  intro() {
+    this.m.tip('pyramid', this.x, this.y, 10, 'THE BURIED MACHINE', 'It rises out of the floor, opens its doors and SHOOTS bolts out of its sides!', '#f2c040', this.m.countdown + 3.5);
+  }
+  // The faces about to fire: the next one round, or all four on a volley.
+  next() { return (this.shots + 1) % PYRAMID.volley === 0 ? [0, 1, 2, 3] : [this.face]; }
+  // Its doors: open while it stands up (sliding open at first, shut again before it sinks), the guns going between.
+  tickGuns(dt) {
+    const m = this.m, P = PYRAMID;
+    const want = this.state === 'up' && this.t > P.shut ? 1 : 0;
+    this.door = want ? Math.min(1, this.door + dt / P.open) : Math.max(0, this.door - dt / P.shut);
+    for (let f = 0; f < 4; f++) this.glow[f] = Math.max(0, this.glow[f] - dt * 3);
+    if (this.door < 1) { this.gun = Math.max(this.gun, P.charge + 0.2); return; }
+    this.gun -= dt;
+    const faces = this.next();
+    if (this.gun < P.charge) for (const f of faces) this.glow[f] = Math.max(this.glow[f], 1 - this.gun / P.charge); // (the warning)
+    if (this.gun > 0) return;
+    const out = this.reach() / Math.SQRT2 + CFG.ballRadius + 3; // (out of the door, landing just past the face's foot)
+    let fired = 0;
+    for (const f of faces) {
+      const a = PYR_FACES[f] + rand(-0.12, 0.12), b = skyBolt(m, this.x + Math.cos(a) * out, this.y + Math.sin(a) * out, a, P.cap, P.speed, faces.length > 1);
+      if (!b) continue;
+      fired++; this.glow[f] = 1.4;
+      m.burst(b.x, b.y, '#ffc040', 10, 160);
+    }
+    if (fired) { Sound.launch(); if (faces.length > 1) m.text(this.x, this.y - 120, 'VOLLEY!', '#f2c040', 1.2, 24); }
+    this.shots++; this.face = (this.face + 1) % 4;
+    this.gun = P.fire;
+  }
+  reach() { return PYRAMID.r * this.k; } // (its footprint at floor level now)
+  update(dt) {
+    const m = this.m, P = PYRAMID;
+    this.flash = Math.max(0, this.flash - dt);
+    this.t -= dt;
+    if (this.state === 'down' && this.t <= 0) {
+      this.state = 'warn'; this.t = P.warn;
+      m.text(this.x, this.y - 150, 'THE MACHINE RISES!', '#f2c040', P.warn + 1, 28);
+      Sound.fx('erupt', 0.5);
+    } else if (this.state === 'warn') {
+      m.shake = Math.max(m.shake, 2.5);
+      if (Math.random() < dt * 20) m.burst(this.x + rand(-1, 1) * P.r * 0.7, this.y + rand(-1, 1) * P.r * 0.7, '#e2c48a', 3, 120);
+      if (this.t <= 0) { this.state = 'rise'; this.t = P.rise; }
+    } else if (this.state === 'rise') {
+      this.k = Math.min(1, 1 - this.t / P.rise);
+      m.shake = Math.max(m.shake, 1.5);
+      if (Math.random() < dt * 14) { const a = rand(0, 6.28), r = this.reach(); m.burst(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r, '#e2c48a', 4, 140); }
+      if (this.t <= 0) { this.state = 'up'; this.t = rand(...P.stay); this.k = 1; this.flash = 0.6; Sound.fx('charge', 0.7); }
+    } else if (this.state === 'up' && this.t <= 0) {
+      this.state = 'sink'; this.t = P.sink;
+      Sound.fx('erupt', 0.35);
+    } else if (this.state === 'sink') {
+      this.k = Math.max(0, this.t / P.sink);
+      if (Math.random() < dt * 10) { const a = rand(0, 6.28), r = this.reach(); m.burst(this.x + Math.cos(a) * r, this.y + Math.sin(a) * r, '#e2c48a', 3, 110); }
+      if (this.t <= 0) { this.state = 'down'; this.t = rand(...P.down); this.k = 0; }
+    }
+    this.tickGuns(dt);
+    if (this.k > 0.02) for (const b of m.balls) { // one it comes up under is shoved out (by the nearest side)
+      if (b.held || b.grab || b.scoring !== -1) continue;
+      this.push(b, true);
+    }
+  }
+  // The footprint is a diamond: |dx| + |dy| <= reach. In the frame turned 45 degrees it's a square of half-side
+  // reach / sqrt 2, so a bolt bounces off it like off a box there (its sides slope, so a little speed is kept).
+  push(b, inside) {
+    const s = this.reach() / Math.SQRT2, c = Math.SQRT1_2, dx = b.x - this.x, dy = b.y - this.y;
+    const u = (dx + dy) * c, v = (dy - dx) * c; // (the turned frame)
+    const cu = clamp(u, -s, s), cv = clamp(v, -s, s);
+    let nu = u - cu, nv = v - cv, d = Math.hypot(nu, nv);
+    if (d >= b.r) return false;
+    if (d < 0.01) { // its middle is inside: out by the nearest side
+      if (!inside) return false;
+      const pu = s - Math.abs(u), pv = s - Math.abs(v);
+      if (pu < pv) { nu = Math.sign(u) || 1; nv = 0; } else { nu = 0; nv = Math.sign(v) || 1; }
+      d = 1;
+    }
+    nu /= d; nv /= d;
+    const nx = (nu - nv) * c, ny = (nu + nv) * c; // (back to the arena's frame)
+    const bu = cu + nu * (b.r + 0.5), bv = cv + nv * (b.r + 0.5);
+    b.x = this.x + (bu - bv) * c; b.y = this.y + (bu + bv) * c;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.vx *= CFG.wallBounce; b.vy *= CFG.wallBounce; Sound.wall(Math.hypot(b.vx, b.vy)); }
+    return true;
+  }
+  collide(b) { if (this.k > 0.02) this.push(b, false); }
+  draw(ctx, solid) {
+    const { x, y } = this, t = this.m.time, R = PYRAMID.r;
+    const diamond = r => { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); };
+    // the hatch: a carved diamond seam in the floor, glowing while it wakes
+    const wake = this.state === 'warn' ? 0.5 + Math.sin(t * 18) * 0.4 : this.state === 'rise' && this.k < 0.3 ? 0.6 : 0;
+    ctx.strokeStyle = wake ? `rgba(255,200,80,${wake})` : 'rgba(60,40,20,0.45)'; ctx.lineWidth = wake ? 5 : 3;
+    diamond(R + 2); ctx.stroke();
+    if (this.k > 0.02) { // sand heaped round its foot
+      ctx.strokeStyle = 'rgba(226,196,138,0.55)'; ctx.lineWidth = 10; diamond(this.reach() + 6); ctx.stroke();
+    }
+    if (this.door >= 1) for (let f = 0; f < 4; f++) { // a charging door's aim, a glowing streak on the floor
+      const g = this.glow[f];
+      if (g <= 0 || g > 1) continue;
+      const a = PYR_FACES[f], c = Math.cos(a), s = Math.sin(a), r0 = this.reach() / Math.SQRT2 + 8;
+      ctx.strokeStyle = `rgba(255,190,60,${0.65 * g})`; ctx.lineWidth = 6; ctx.setLineDash([12, 10]);
+      ctx.beginPath(); ctx.moveTo(x + c * r0, y + s * r0); ctx.lineTo(x + c * (r0 + 150), y + s * (r0 + 150)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (!solid || this.k <= 0.02) return; // (the 3D view builds the pyramid)
+    const r = this.reach();
+    ctx.fillStyle = '#b8683c'; diamond(r); ctx.fill();
+    ctx.fillStyle = '#8a4a2c'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.closePath(); ctx.fill(); // (the shaded faces)
+    ctx.fillStyle = '#a05a34'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - r, y); ctx.lineTo(x, y + r); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,60,30,0.6)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke();
+    ctx.fillStyle = this.flash > 0 ? '#ffffff' : '#f2c040'; diamond(r * 0.22); ctx.fill(); // the gold capstone
+    if (this.door > 0) for (let f = 0; f < 4; f++) { // the doors in its faces, glowing before they fire
+      const a = PYR_FACES[f], cx = x + Math.cos(a) * r * 0.36, cy = y + Math.sin(a) * r * 0.36, s = 15 * this.door, g = Math.min(1, this.glow[f]);
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+      ctx.fillStyle = '#c89a40'; ctx.fillRect(-s / 2 - 3, -s / 2 - 3, s + 6, s + 6);
+      ctx.fillStyle = g > 0 ? `rgb(${60 + 195 * g},${30 + 160 * g},${10 + 40 * g})` : '#2a1808'; ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.restore();
+    }
+  }
+  build3d(R) {
+    const g = new THREE.Group(), model = R.modelPiece('digsite', 'DgPyramid');
+    // (the model: a 3 m square base, 1.5 m high, in game units x100: sized so its corners reach r, standing h tall)
+    if (model) { model.scale.multiplyScalar(PYRAMID.r / Math.SQRT2 / 150); model.scale.y = 100 * PYRAMID.h / 150; g.add(model); R.rideSurface(model); }
+    else { // (stand-in until the model's in: a four-sided cone)
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(PYRAMID.r, PYRAMID.h, 4), mat3('#d8b878', { roughness: 0.9 }));
+      cone.position.y = PYRAMID.h / 2; cone.castShadow = cone.receiveShadow = true; g.add(cone);
+    }
+    if (model) g.rotation.y = Math.PI / 4; // (its corners at the goals)
+    const glow = R.halo('#ffd060', 120);
+    glow.position.y = PYRAMID.h * 0.98;
+    g.add(glow);
+    // the doors: one in each face, partway up. Each sits in a frame tilted to the face's slope: a gold surround, a
+    // dark opening with a fire inside (that flares before it shoots) and an iron slab that slides down to open it.
+    const half = PYRAMID.r / Math.SQRT2, H = PYRAMID.h, y0 = 42, tilt = Math.atan2(half, H), W = 30, DH = 32;
+    const gold = mat3('#e8b440', { roughness: 0.3, metalness: 0.8, envMap: R.metalEnv(), envMapIntensity: 0.9 });
+    const dark = new THREE.MeshBasicMaterial({ color: '#1a0e06' });
+    const slabMat = mat3('#8a5638', { roughness: 0.7, metalness: 0.2 });
+    const doors = PYR_FACES.map(a => {
+      const rot = -g.rotation.y, c = Math.cos(a), s = Math.sin(a); // (the face's way out, in the turned group's frame)
+      const lx = c * Math.cos(rot) - s * Math.sin(rot), lz = c * Math.sin(rot) + s * Math.cos(rot);
+      const f = new THREE.Group(), d = half * (1 - y0 / H) + 0.8;
+      f.position.set(lx * d, y0, lz * d);
+      f.rotation.set(-tilt, Math.atan2(lx, lz), 0, 'YXZ');
+      const bar = (w, h, x, y) => { const b = box3(w, h, 3, gold); b.position.set(x, y, 0.6); f.add(b); };
+      bar(W + 10, 5, 0, DH / 2 + 2.5); bar(W + 10, 5, 0, -DH / 2 - 2.5); bar(5, DH, -W / 2 - 2.5, 0); bar(5, DH, W / 2 + 2.5, 0);
+      const hole = new THREE.Mesh(new THREE.PlaneGeometry(W, DH), dark);
+      hole.position.z = 0.4; f.add(hole);
+      const fire = R.halo('#ff9a30', 46);
+      fire.position.z = 2; f.add(fire);
+      const slab = box3(W + 0.5, DH + 0.5, 3.5, slabMat);
+      slab.position.z = 1.4; f.add(slab);
+      g.add(f);
+      return { f, fire, slab };
+    });
+    at3(g, this.x, this.y);
+    R.root.add(g);
+    return { g, glow, doors, DH };
+  }
+  place3d(R, o) {
+    o.g.visible = this.k > 0.005;
+    at3(o.g, this.x, this.y, -PYRAMID.h * (1 - this.k)); // (rises out of the floor; below it, it's hidden)
+    o.glow.material.opacity = this.state === 'up' ? 0.55 + Math.sin(this.m.time * 3) * 0.2 + this.flash : 0;
+    o.doors.forEach((d, f) => {
+      const open = this.door, g = this.glow[f];
+      d.slab.position.set(0, -open * (o.DH + 1), 1.4 - open * 5); // (slides down and into the face)
+      d.slab.visible = open < 0.99;
+      d.fire.visible = open > 0.05;
+      d.fire.material.opacity = (0.35 + Math.min(1, g) * 0.65) * open;
+      d.fire.scale.setScalar(40 + Math.min(1.4, g) * 34 + Math.sin(this.m.time * 14 + f) * 3);
+    });
+  }
+}
+
+// ---------- the Scrap Dig: quicksand and sand gusts ----------
+// Two pits of quicksand open in the floor and close again, here and there (clear of the middle and the goals). A
+// bolt crossing one is dragged toward its middle and bogged down (slowed). Now and then a hot gust sweeps the
+// temple from one side, sand streaming across the floor, pushing every bolt its way.
+const SANDS = { pits: 2, r: 64, first: 4, life: [9, 13], gap: [2, 4], grow: 1.2, pull: 260, drag: 1.6,
+  gustFirst: 12, gustEvery: [13, 18], gust: 3.2, push: 300 };
+class SkySands {
+  constructor(m) {
+    this.m = m;
+    this.pits = Array.from({ length: SANDS.pits }, (_, k) => ({ x: 0, y: 0, r: 0, t: SANDS.first + k * 2.5, on: false, life: 0, a: rand(0, 6) }));
+    this.gust = null; this.gustT = SANDS.gustFirst;
+  }
+  intro() {}
+  spot(p) { // somewhere clear of the middle (the pyramid), the goals, and the other pit
+    for (let n = 0; n < 30; n++) {
+      const x = ARENA.L + rand(150, ARENA.S - 150), y = ARENA.T + rand(150, ARENA.S - 150);
+      if (Math.abs(x - ARENA.CX) + Math.abs(y - ARENA.CY) < PYRAMID.r + SANDS.r + 30) continue;
+      if (this.pits.some(q => q !== p && q.on && Math.hypot(q.x - x, q.y - y) < SANDS.r * 3)) continue;
+      return [x, y];
+    }
+    return [ARENA.CX + 200, ARENA.CY - 200];
+  }
+  update(dt) {
+    const m = this.m;
+    for (const p of this.pits) {
+      p.t -= dt; p.a += dt * 0.9;
+      if (!p.on && p.t <= 0) { [p.x, p.y] = this.spot(p); p.on = true; p.life = rand(...SANDS.life); p.t = p.life; m.tip('quicksand', p.x, p.y, 10, 'QUICKSAND', 'Drags bolts in and bogs them down.', '#e2b060'); }
+      if (p.on) { // grows in, holds, shrinks away
+        const age = p.life - p.t;
+        p.r = SANDS.r * Math.max(0, Math.min(1, age / SANDS.grow, p.t / SANDS.grow));
+        if (p.t <= 0) { p.on = false; p.r = 0; p.t = rand(...SANDS.gap); }
+      }
+    }
+    if (this.gust) {
+      if ((this.gust.t -= dt) <= 0) this.gust = null;
+      else for (let k = 0; k < dt * 60; k++) { // sand streaming across
+        const px = ARENA.CX + rand(-ARENA.S / 2, ARENA.S / 2), py = ARENA.CY + rand(-ARENA.S / 2, ARENA.S / 2);
+        m.particles.push({ x: px, y: py, vx: this.gust.dx * rand(420, 620), vy: this.gust.dy * rand(420, 620), life: 0.5, max: 0.5, color: '#e8cf98', size: rand(2, 4) });
+      }
+    } else if ((this.gustT -= dt) <= 0) {
+      const a = Math.floor(rand(0, 4)) * Math.PI / 2 + rand(-0.3, 0.3);
+      this.gust = { dx: Math.cos(a), dy: Math.sin(a), t: SANDS.gust };
+      this.gustT = rand(...SANDS.gustEvery);
+      m.text(ARENA.CX - this.gust.dx * 230, ARENA.CY - this.gust.dy * 230, 'SANDSTORM!', '#f2d8a0', 1.5, 28);
+      m.tip('gust', ARENA.CX - this.gust.dx * 230, ARENA.CY - this.gust.dy * 230, 10, 'SANDSTORM', 'A hot gust pushes every bolt its way.', '#f2d8a0', 3);
+      Sound.fx('boost', 0.8);
+    }
+  }
+  gustK() { if (!this.gust) return 0; const f = 1 - this.gust.t / SANDS.gust; return Math.max(0, Math.min(1, f * 5, (1 - f) * 3)); }
+  floor(b, dt) {
+    let bent = false;
+    for (const p of this.pits) {
+      if (!p.on || p.r < 4) continue;
+      const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy);
+      if (d > p.r + b.r) continue;
+      const f = SANDS.pull * (p.r / SANDS.r) * dt / Math.max(d, 1);
+      b.vx += dx * f; b.vy += dy * f;
+      const k = Math.max(0, 1 - SANDS.drag * dt); b.vx *= k; b.vy *= k; // (bogged down)
+      bent = true;
+    }
+    const w = this.gustK();
+    if (w > 0) { b.vx += this.gust.dx * SANDS.push * w * dt; b.vy += this.gust.dy * SANDS.push * w * dt; bent = true; }
+    return bent;
+  }
+  draw(ctx) { // (flat on the floor: the same in both views) a sunken swirl of darker, wet-looking sand
+    const t = this.m.time;
+    for (const p of this.pits) {
+      if (!p.on || p.r < 2) continue;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+      g.addColorStop(0, 'rgba(44,26,10,0.96)'); g.addColorStop(0.55, 'rgba(104,68,30,0.92)'); g.addColorStop(0.86, 'rgba(226,184,112,0.95)'); g.addColorStop(1, 'rgba(236,200,132,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(38,20,8,0.6)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      for (let k = 0; k < 4; k++) { // the swirl, turning inward
+        ctx.beginPath();
+        for (let s = 0; s <= 24; s++) { const f = s / 24, a = p.a * 2 + k * Math.PI / 2 + f * 3.4, r = p.r * (0.95 - f * 0.8); ctx.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); }
+        ctx.stroke();
+      }
+    }
+    const w = this.gustK();
+    if (w > 0) { // pale streaks of blown sand across the floor
+      const W = this.gust, h = ARENA.S / 2;
+      ctx.strokeStyle = `rgba(240,220,170,${0.3 * w})`; ctx.lineWidth = 3;
+      for (let k = 0; k < 26; k++) {
+        const along = ((t * 520 + k * 97) % (ARENA.S * 1.4)) - ARENA.S * 0.7, side = (hash(k) - 0.5) * ARENA.S;
+        const cx = ARENA.CX + W.dx * along - W.dy * side, cy = ARENA.CY + W.dy * along + W.dx * side;
+        if (Math.abs(cx - ARENA.CX) > h - 20 || Math.abs(cy - ARENA.CY) > h - 20) continue;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - W.dx * 50, cy - W.dy * 50); ctx.stroke();
+      }
+    }
+  }
+  build3d() { return {}; }
+  place3d() {}
+}
+
+const SKY = { neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
