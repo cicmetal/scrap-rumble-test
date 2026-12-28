@@ -58,8 +58,8 @@ function floatGeometry(geo) {
   if (geo.index) out.setIndex(new THREE.BufferAttribute(geo.index.array.slice(), 1));
   return out;
 }
-function mergeGeometries(geos) {
-  const names = ['position', 'normal', 'uv'].filter(a => geos.every(g => g.attributes[a]));
+function mergeGeometries(geos, more = []) {
+  const names = ['position', 'normal', 'uv', ...more].filter(a => geos.every(g => g.attributes[a]));
   let vn = 0, inN = 0;
   for (const g of geos) { vn += g.attributes.position.count; inN += g.index ? g.index.count : g.attributes.position.count; }
   const out = new THREE.BufferGeometry();
@@ -251,7 +251,7 @@ const Render3D = {
 
   // Loaded once, in the background (any extra models besides the bots go in MODELS: key -> file). The ones in a WORLDS
   // entry are an arena's own and load only when that arena is about to be played (need); the rest load at start-up.
-  MODELS: { 'bot:rustbeard': 'bots/rustbeard', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', arena: 'arena', jungle: 'jungle', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', cove: 'cove', temple: 'temple', vault: 'vault', core: 'core' },
+  MODELS: { 'bot:rustbeard': 'bots/rustbeard', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', bolts: 'bolts', arena: 'arena', jungle: 'jungle', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', cove: 'cove', temple: 'temple', vault: 'vault', core: 'core' },
 
   // The jungle models' materials, by their Blender names, swapped for photo-textured ones like the other arenas'
   // surfaces: [Poly Haven surface, tint, roughness, metalness, size of one tile in game units]. The models carry no
@@ -516,9 +516,11 @@ const Render3D = {
       const loader = this.gltfLoader;
       loader.load(`assets/models/${file}.gltf.json`, gltf => { // (glTF as JSON: web hosts serve .json everywhere)
         const o = gltf.scene;
+        if (key === 'bolts') this.bakeBalls(o);
         o.traverse(n => {
           n.userData.shared = true; // kept between matches (see dispose)
           if (!n.isMesh) return;
+          if (key === 'bolts') return; // (ready: bakeBalls)
           n.castShadow = n.receiveShadow = true;
           if (n.material.map) { n.material.map.encoding = THREE.LinearEncoding; this.sharedMaps.add(n.material.map); } // colors as authored, like the rest of the scene
           n.material.userData.shared = true;
@@ -826,22 +828,57 @@ const Render3D = {
     for (const ch of CHARACTERS) this.portraits[ch.id] = this.shootBot(ch, null) || this.portraits[ch.id];
     this.skinPics = {};
     // the balls (signature and skins), seen from the front and a little above (drawBolt uses them)
-    const balls = this.models.balls;
-    const ids = [];
-    if (balls) balls.traverse(n => { if (!n.isMesh && /^Ball_/.test(n.name)) ids.push(n.name.slice(5)); });
-    for (const id of ids) {
-      const o = this.ballModel(id);
-      st.scene.add(o);
-      o.rotation.set(0.25, -0.5, 0);
-      o.updateMatrixWorld(true);
-      this.ballPics[id] = st.shot(o, new THREE.Vector3(0, 0.35, 1), 0.92)[0];
-      st.scene.remove(o);
-    }
+    for (const id of this.ballIds()) this.shootBall(id);
+  },
+  shootBall(id) {
+    const st = this.studio, o = st && this.ballModel(id);
+    if (!o) return;
+    st.scene.add(o);
+    o.rotation.set(0.25, -0.5, 0);
+    o.updateMatrixWorld(true);
+    this.ballPics[id] = st.shot(o, new THREE.Vector3(0, 0.35, 1), 0.92)[0];
+    st.scene.remove(o);
   },
   ballPics: {},
-  // A ball from balls.gltf.json ('Ball_<id>': a bot's signature ball or a skin), at bolt size; null if not in.
+  // A ball, at bolt size; null if it isn't in: a bot's own ('Ball_<bot>' in models/bolts), a costume's ('Ball_<bot>__<skin>',
+  // a file of its own that comes with the skin: designModel) or a shop or trophy skin ('Ball_<id>' in models/balls).
+  ballNode(id) {
+    for (const k of ['bolts', 'ball:' + id, 'balls']) { const n = this.models[k] && this.models[k].getObjectByName('Ball_' + id); if (n) return n; }
+    return null;
+  },
+  // Every ball that's in: the bots' own, the costumes' loaded so far, the shop's.
+  ballIds() {
+    const ids = new Set();
+    for (const k in this.models) if (k === 'bolts' || k === 'balls' || k.startsWith('ball:')) this.models[k].traverse(n => { if (!n.isMesh && /^Ball_/.test(n.name)) ids.add(n.name.slice(5)); });
+    return [...ids];
+  },
+  // The new balls (tools/blender/bolts.py) have up to nine materials each: merged into one mesh per kind of surface (glowing,
+  // glass, metal, dull, shiny), the colours on the vertices, so a ball is two to four draw calls.
+  bakeBalls(scene) {
+    scene.updateMatrixWorld(true);
+    const env = this.metalEnv(), M = this.ballMats = this.ballMats || {
+      glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+      glass: new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.24, roughness: 0.05, depthWrite: false, envMap: env, envMapIntensity: 0.9 }),
+      metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.26, envMap: env, envMapIntensity: 0.8 }),
+      dull: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
+      shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, envMap: env, envMapIntensity: 0.25 }) };
+    for (const k in M) M[k].userData.shared = true;
+    const balls = []; scene.traverse(n => { if (!n.isMesh && /^Ball_/.test(n.name)) balls.push(n); });
+    for (const b of balls) {
+      const kinds = {}, inv = new THREE.Matrix4().copy(b.matrixWorld).invert();
+      b.traverse(n => {
+        if (!n.isMesh) return;
+        const m = n.material, lit = m.emissive.r + m.emissive.g + m.emissive.b > 0.05, g = floatGeometry(n.geometry).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld)), c = new Float32Array(g.attributes.position.count * 3), col = m.color.clone().convertLinearToSRGB(); // (the colours as designed)
+        for (let i = 0; i < c.length; i += 3) col.toArray(c, i);
+        g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        const k = lit ? 'glow' : m.transparent ? 'glass' : m.metalness > 0.4 ? 'metal' : m.roughness > 0.55 ? 'dull' : 'shiny'; (kinds[k] = kinds[k] || []).push(g);
+      });
+      b.clear();
+      for (const k in kinds) { const o = new THREE.Mesh(mergeGeometries(kinds[k], ['color']), M[k]); o.castShadow = o.receiveShadow = k !== 'glow' && k !== 'glass'; o.userData.shared = true; b.add(o); }
+    }
+  },
   ballModel(id) {
-    const src = this.models.balls && this.models.balls.getObjectByName('Ball_' + id);
+    const src = this.ballNode(id);
     if (!src) return null;
     const o = src.clone();
     o.position.set(0, 0, 0);
@@ -864,6 +901,8 @@ const Render3D = {
         this.models[key] = gltf.scene;
         for (const k of Object.keys(this.riderPics)) if (k.startsWith(bot + '|')) delete this.riderPics[k];
       }, undefined, () => {});
+      const ball = `${bot}__${id}`; // (and its ball; till it's in, the bot's own)
+      this.loader().load(`assets/models/bolts/${ball}.gltf.json`, gltf => { this.bakeBalls(gltf.scene); this.models['ball:' + ball] = gltf.scene; this.shootBall(ball); }, undefined, () => {});
     }
     return null;
   },
@@ -3082,7 +3121,7 @@ const Render3D = {
     if (m.boss) { const j = this.makeJunk(); this.junk.push(j); made.push(j); }
     if (m.boss && m.boss.def.kegs && this.bossParts) { const k = this.makeKeg(); (this.bossParts.kegs = this.bossParts.kegs || []).push(k); made.push(k.g); } // (Rustbeard's)
     const skins = new THREE.Group();
-    if (this.models.balls) this.models.balls.traverse(n => { if (!n.isMesh && /^Ball_/.test(n.name)) { const o = this.ballModel(n.name.slice(5)); if (o) skins.add(o); } });
+    for (const id of this.ballIds()) skins.add(this.ballModel(id));
     skins.position.y = -400; // (out of sight under the deck)
     this.root.add(skins);
     made.push(skins);
@@ -7685,7 +7724,7 @@ const Render3D = {
       // the dark neon arena, show on the plain sphere instead, so they always read clearly.
       // (the color language: a bolt that costs 2 lives glows red-hot, one that stuns or slows ice blue, one on a tricky
       // path violet: boltKind, BOLT_DANGER)
-      const kind = boltKind(b), id = m.boltSkin(b), plain = !!kind || this.neon;
+      const kind = boltKind(b), want = m.boltSkin(b), id = this.ballNode(want) ? want : want.split('__')[0], plain = !!kind || this.neon;
       if (o.skinId !== id) {
         if (o.skinNode) o.skinNode.visible = false;
         o.skins = o.skins || {};

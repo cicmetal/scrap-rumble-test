@@ -1992,7 +1992,7 @@ class Match {
     Sound.paddle(Math.hypot(b.vx, b.vy), p.human ? 1 : 0.55);
     // the sled's lights play from where it was hit (Render3D.lightSled), with sparks in its skin's colours
     p.hit = { at: this.time, off: clamp(nu * A.R, -A.len / 2, A.len / 2) * (cu === p.u ? 1 : -1), pow: smash ? 1.5 : 1 };
-    if (!p.lights) p.lights = sledLights(p.char.id, p.design !== undefined ? p.design : p.human ? sledDesign(p.char.id) : null) || { cols: [p.char.color, p.char.color] };
+    if (!p.lights) p.lights = sledLights(p.char.id, this.designOf(p)) || { cols: [p.char.color, p.char.color] };
     if (p.lights.style === 'pixels') this.pixelBurst(b.x, b.y, smash ? 1.4 : 1);
     else for (const c of p.lights.cols) this.burst(b.x, b.y, c, smash ? 5 : 4, 130);
   }
@@ -2394,18 +2394,22 @@ class Match {
   }
 
   // A bolt looks like the ball of whoever hit it last: the player's equipped skin (or, with 'sig', its own bot's
-  // ball), a rival's signature ball; nobody's (or the boss's) is a plain Hex Nut. Ids are skin ids or bot ids.
+  // ball, or its costume's), a rival's signature ball; nobody's (or the boss's) is a plain Hex Nut. Ids are skin ids or bot ids.
   boltSkin(b) {
     if (b.owner < 0) return 'nut';
     const p = this.players[b.owner];
     const s = this.net ? p.ball : p.i === 0 ? this.skin : null; // (online: everyone's own)
-    return s && s.id !== 'sig' ? s.id : p.char.id;
+    return s && s.id !== 'sig' ? s.id : ballOf(p.char.id, this.designOf(p));
   }
+  // The costume a player wears, or null (online: what its seat says; a bot rival: none).
+  designOf(p) { return p.design !== undefined ? p.design : p.human ? sledDesign(p.char.id) : null; }
   boltTrail(b) {
     if (b.owner < 0) return '#7df9ff';
     const p = this.players[b.owner];
     const s = this.net ? p.ball : p.i === 0 ? this.skin : null;
-    return s && s.trail ? s.trail : p.char.color;
+    if (s && s.trail) return s.trail;
+    const d = this.designOf(p), L = d && sledLights(p.char.id, d); // (a costume's ball: the costume's colour)
+    return L ? L.cols[0] : p.char.color;
   }
 
   // A bolt against wreck q (a scrapped bot's sled, on wall i; owner: the wall's owner, for its shape): the same solid

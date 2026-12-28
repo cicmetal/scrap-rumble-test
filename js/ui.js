@@ -1413,7 +1413,7 @@ const UI = {
       }
       ctx.globalAlpha = 1;
       const [bx, by] = pos(t);
-      drawBolt(ctx, it.id === 'sig' ? me.id : it.id, bx, by, 34, t * 4);
+      drawBolt(ctx, it.id === 'sig' ? ballOf(me.id) : it.id, bx, by, 34, t * 4);
     } else {
       const y = 410 + Math.sin(t * 3) * 6, load = !Render3D.designModel(it.bot, it.id), icon = load && this.skinIcon(it);
       if (secret) this.title(ctx, '?', 375, 190, 320, 'center', 'rgba(255,255,255,0.35)');
@@ -1428,7 +1428,7 @@ const UI = {
     ctx.textAlign = 'left';
     ctx.fillText(it.kind === 'skin' ? (secret ? unlockText(it.char, sd) : !hasBot ? `${it.char.name}'s skin  ·  ${unlockText(it.char, sd)} to unlock ${it.char.name}` : `${it.char.name}'s skin  ·  ${it.info}`)
       : it.earn && !owned ? `Trophy  ·  ${earnText(it.earn)}`
-      : it.id === 'sig' ? `${me.name}'s own ball on every bolt you hit  ·  looks only` : 'Every bolt you hit  ·  looks only', 44, 632);
+      : it.id === 'sig' ? `${me.name}'s own ball  ·  each of its skins has one too` : 'Every bolt you hit  ·  looks only', 44, 632);
 
     // grid (5 across when there are many: the bolts)
     const cols = items.length > 8 ? 5 : 4, tile = cols > 4 ? 104 : 136, gap = 12, gx = 660, gy = 172, kk = tile / 136;
@@ -1448,7 +1448,7 @@ const UI = {
       ctx.strokeStyle = active ? (Math.floor(t * 4) % 2 ? '#ffffff' : '#ffcc33') : on ? '#00c853' : 'rgba(255,255,255,0.18)';
       ctx.stroke();
       ctx.globalAlpha = has ? 1 : item.kind === 'skin' && game.shopHasBot(item) ? 0.85 : 0.45;
-      if (game.shopTabId === 'bolts') drawBolt(ctx, item.id === 'sig' ? me.id : item.id, x + tile / 2, y + 54 * kk, 30 * kk, t * 2 + k);
+      if (game.shopTabId === 'bolts') drawBolt(ctx, item.id === 'sig' ? ballOf(me.id) : item.id, x + tile / 2, y + 54 * kk, 30 * kk, t * 2 + k);
       else {
         const ps = 100 * kk, pic = !hid && this.skinIcon(item);
         if (pic) ctx.drawImage(pic, x + tile / 2 - ps / 2, y - 2, ps, ps);

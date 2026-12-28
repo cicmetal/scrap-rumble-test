@@ -92,7 +92,8 @@ const CHARACTERS = [
   { id: 'haru',     name: 'Haru',     color: '#ff7eb6', body: '#eef1f8', tag: 'The princess of the scrapyard', ability: 'heart', speed: 1.04, size: 1.00, boost: 1.10, power: 1.05, unlock: { haru: true } },
 ];
 
-// Shop cosmetics: looks only, never stats. Every bot has a signature ball (made in Blender, named after the bot),
+// Shop cosmetics: looks only, never stats. Every bot has a signature ball (made in Blender, named after the bot; each of its
+// costumes has one too),
 // and a bolt looks like the ball of whoever hit it last: a rival's signature ball, or for the player the skin
 // equipped here ('sig': your own bot's signature ball). A bolt nobody has hit is a plain Hex Nut.
 // cost 0 = owned from the start. earn: a trophy skin, never sold, won by
@@ -156,6 +157,8 @@ function sledDesign(botId) {
   const sd = typeof Save !== 'undefined' && Save.data, id = sd && sd.design[botId];
   return id && sd.designs.includes(botId + '__' + id) && SLED_DESIGNS.some(d => d.bot === botId && d.id === id) ? id : null;
 }
+// The ball of a bot wearing that skin (or none): the skin's own, or the bot's (Render3D.ballModel, tools/blender/bolts.py).
+const ballOf = (botId, design = sledDesign(botId)) => design ? botId + '__' + design : botId;
 // The lights on each sled (3D only, see Render3D.lightSled): how they play on their own and what they do when the sled
 // hits a bolt, from the spot it was hit. style: one of SLED_LIGHT_STYLES; cols: the hit's two colours (its light on
 // the floor and its sparks too); also: parts (Blender material names) that light up besides the usual gems and lamps.

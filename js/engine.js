@@ -234,7 +234,7 @@ function drawNut(ctx, x, y, r, rot, color) {
 function drawBolt(ctx, skin, x, y, r, rot) {
   ctx.save();
   ctx.translate(x, y);
-  const pic = typeof Render3D !== 'undefined' && Render3D.ballPics[skin];
+  const pic = typeof Render3D !== 'undefined' && (Render3D.ballPics[skin] || Render3D.ballPics[skin.split('__')[0]]);
   if (pic) {
     ctx.rotate(rot * 0.5);
     ctx.drawImage(pic, -r * 1.3, -r * 1.3, r * 2.6, r * 2.6);

@@ -1,6 +1,9 @@
 // The online screens (added to UI): the online menu, the room everybody waits in, and what shows over an online match.
 // What they do is in net.js (Net).
 
+// Where online play works, for a page that may not connect to anybody (the preview on claude.ai).
+const ONLINE_PAGE = 'https://cicmetal.github.io/scrap-rumble-test/';
+
 Object.assign(UI, {
   codeTyped: '',
   CODE_KEYS: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
@@ -77,7 +80,18 @@ Object.assign(UI, {
 
     if (Net.err) this.small(ctx, Net.err, W / 2, 648, '#ff8a9a', 'center', 'bold 18px system-ui, sans-serif');
     this.keyHint(ctx, 'Type or paste a code, ENTER to join  ·  ESC back', H - 22);
-    if (busy) { // (over everything, with a way out)
+    if (Net.blocked) { // (a page that lets nothing out, like the preview on claude.ai: say where it does work)
+      this.dim(ctx, 0.72);
+      this.buttons.push({ x: -SCREEN.ex, y: 0, w: W + 2 * SCREEN.ex, h: H, onClick: () => {} });
+      this.panel(ctx, W / 2 - 330, 196, 660, 330);
+      this.title(ctx, 'ONLINE PLAY IS ON THE OTHER PAGE', 250, 30);
+      this.small(ctx, 'This page may not connect to other players.', W / 2, 296, '#ffffff', 'center', '19px system-ui, sans-serif');
+      this.small(ctx, 'Open the game here instead, and send your friends the same link:', W / 2, 324, '#ffffff', 'center', '19px system-ui, sans-serif');
+      this.small(ctx, ONLINE_PAGE.replace('https://', ''), W / 2, 362, '#ffcc33', 'center', 'bold 21px system-ui, sans-serif');
+      this.button(ctx, W / 2 - 290, 396, 270, 62, 'OPEN IT', () => this.openOnlinePage(), { color: '#00c853', size: 26 });
+      this.button(ctx, W / 2 + 20, 396, 270, 62, 'COPY LINK', () => this.copyText(ONLINE_PAGE), { color: '#3d5afe', size: 26 });
+      this.button(ctx, W / 2 - 70, 470, 140, 40, '◀ BACK', () => this.leaveOnline(), { color: '#2a3166', size: 18 });
+    } else if (busy) { // (over everything, with a way out)
       this.dim(ctx, 0.7);
       this.buttons.push({ x: -SCREEN.ex, y: 0, w: W + 2 * SCREEN.ex, h: H, onClick: () => {} });
       this.panel(ctx, W / 2 - 220, 260, 440, 190);
@@ -85,6 +99,7 @@ Object.assign(UI, {
       this.button(ctx, W / 2 - 90, 372, 180, 50, 'CANCEL', () => Net.cancel(), { color: '#7a1f3a', size: 20 });
     }
   },
+  openOnlinePage() { if (!window.open(ONLINE_PAGE, '_blank')) this.copyText(ONLINE_PAGE); },
   typeCode(c) { this.codeTyped = c ? (this.codeTyped + c).slice(0, 4) : this.codeTyped.slice(0, -1); },
   joinTyped() { if (this.codeTyped.length >= 4) Net.join(this.codeTyped); else this.say('A code has four letters or numbers'); },
 
@@ -92,6 +107,7 @@ Object.assign(UI, {
   onlineKey(code) {
     const enter = code === 'Enter' || code === 'NumpadEnter';
     if (game.state === 'online') {
+      if (Net.blocked) { if (enter) this.openOnlinePage(); else if (code === 'Escape') this.leaveOnline(); return; }
       if (Net.phase === 'connecting') { if (code === 'Escape') Net.cancel(); return; }
       if (code === 'Backspace') this.typeCode('');
       else if (enter) this.joinTyped();
@@ -122,17 +138,21 @@ Object.assign(UI, {
     if (room) { game.state = 'online'; this.listedAt = -9; } else game.toTitle();
   },
   copyLink() {
-    const text = Net.link(), done = () => this.say('Invite link copied: send it to your friends');
+    const text = Net.link();
+    if (navigator.share && Input.touch) navigator.share({ title: 'Scrap Rumble', text: `Join my Scrap Rumble game: ${Net.code}`, url: text }).catch(() => {});
+    else this.copyText(text, 'Invite link copied: send it to your friends', `Tell them the code: ${Net.code}`);
+  },
+  copyText(text, yes = 'Link copied: paste it in a new tab', no = 'Type the address into a new tab') {
+    const done = () => this.say(yes);
     const byHand = () => { // (where the clipboard is off limits, as inside some frames)
       const t = document.createElement('textarea');
       t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select();
       let ok = false;
       try { ok = document.execCommand('copy'); } catch (e) { /* no */ }
       t.remove(); window.focus();
-      if (ok) done(); else this.say(`Tell them the code: ${Net.code}`);
+      if (ok) done(); else this.say(no);
     };
-    if (navigator.share && Input.touch) navigator.share({ title: 'Scrap Rumble', text: `Join my Scrap Rumble game: ${Net.code}`, url: text }).catch(() => {});
-    else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, byHand);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, byHand);
     else byHand();
   },
 
