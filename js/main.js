@@ -994,7 +994,10 @@ function runFrame(now) {
   if (game.state === 'vs') {
     if (!game.tutorial) game.vsT = Math.max(game.vsT - dt, -30); // (the match waits while the tutorial is up)
     // (and until its arena's world is loaded: Render3D.need; past 0 the splash says so. Gives up after 25 s: a very slow line)
-    game.arenaReady = !(View.mode === '3d' && Render3D.supports(m)) || (Render3D.need(m.stage) && (!m.net || Net.skinsIn(m))) || game.vsT < -25;
+    // and until its scene is built, a bit each frame once its world is in (see the VS screen's drawing below)
+    const flat = !(View.mode === '3d' && Render3D.supports(m));
+    game.worldIn = flat || (Render3D.need(m.stage) && (!m.net || Net.skinsIn(m))) || game.vsT < -25;
+    game.arenaReady = flat || (game.worldIn && Render3D.match === m && !Render3D.warm) || game.vsT <= -30;
     if (game.vsT <= 0 && game.arenaReady) { game.state = 'play'; game.brief = game.wantsBrief(m) ? { from: 'start' } : null; if (m.net) Net.loaded(); }
   } else if (game.state === 'play' && game.brief) { // the arena briefing's up: the match waits for FIGHT!
   } else if (game.state === 'play' && game.resumeT > 0) { // back from the pause menu: counting down, still frozen
@@ -1052,9 +1055,12 @@ function runFrame(now) {
   else if (game.state === 'cupResults') UI.drawCupResults(ctx, game.results, game);
   else if (game.state === 'report') UI.drawReport(ctx, game.results, game);
   else if (game.state === 'vs') {
-    // build the match's 3D scene under the VS screen (it covers the whole screen), so the build's short stall
-    // happens here instead of in the first moments of play
-    if (m && View.mode === '3d' && Render3D.supports(m) && Render3D.match !== m) Render3D.draw(ctx, canvas, m);
+    // build the match's 3D scene under the VS screen (it covers the whole screen): once, when its world's in and the
+    // splash has slid into place, then its shaders and textures a few milliseconds a frame, so the splash never freezes
+    if (m && View.mode === '3d' && Render3D.supports(m) && game.worldIn) {
+      if (Render3D.match !== m) { if (game.vsT < 1.9) Render3D.build(m, true); }
+      else if (Render3D.warm && Render3D.warmStep(document.hidden ? 5000 : game.vsT > 0.5 ? 10 : 24)) Render3D.draw(ctx, canvas, m); // (ready: one frame drawn, the last few bits)
+    }
     UI.drawVS(ctx, game);
   }
   else if (game.state === 'results') UI.drawResults(ctx, game.results, game);

@@ -1859,14 +1859,16 @@ const Render3D = {
     return this.canvasTex('sea', 1024, 1024, (g, w, h, rnd) => {
       const k = w / (size * 2), img = g.createImageData(w, h), d = img.data;
       const deep = [10, 70, 140], mid = [18, 140, 190], shallow = [70, 215, 210], sand = [200, 225, 190];
-      const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const wx = x / k - size, wz = y / k - size, a = Math.atan2(wz, wx), dist = Math.hypot(wx, wz) - this.coveShore(a);
-        const shoal = Math.hypot(wx + 1700, wz + 900) - 420; // (the wreck's shoal)
-        const e = Math.min(dist, shoal + 260) + 60 * Math.sin(wx * 0.004) * Math.sin(wz * 0.005);
-        let c = e < 60 ? mix(sand, shallow, Math.max(0, e) / 60) : e < 450 ? mix(shallow, mid, (e - 60) / 390) : mix(mid, deep, Math.min(1, (e - 450) / 1600));
+      // (the shoreline from a table of angles: worked out for each of the million pixels it froze the VS screen)
+      const N = 4096, shore = new Float32Array(N + 2), half = N / 2; for (let n = 0; n < N + 2; n++) shore[n] = this.coveShore((n - half) / half * Math.PI);
+      const sinX = Float32Array.from({ length: w }, (_, x) => Math.sin((x / k - size) * 0.004));
+      for (let y = 0; y < h; y++) for (let x = 0, wz = y / k - size, sinY = Math.sin(wz * 0.005); x < w; x++) {
+        const wx = x / k - size, f = (Math.atan2(wz, wx) / Math.PI + 1) * half, n = Math.floor(f), dist = Math.sqrt(wx * wx + wz * wz) - (shore[n] + (shore[n + 1] - shore[n]) * (f - n));
+        const shoal = Math.sqrt((wx + 1700) ** 2 + (wz + 900) ** 2) - 420; // (the wreck's shoal)
+        const e = Math.min(dist, shoal + 260) + 60 * sinX[x] * sinY;
+        const [A, B, t] = e < 60 ? [sand, shallow, Math.max(0, e) / 60] : e < 450 ? [shallow, mid, (e - 60) / 390] : [mid, deep, Math.min(1, (e - 450) / 1600)];
         const i = (y * w + x) * 4;
-        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+        d[i] = A[0] + (B[0] - A[0]) * t; d[i + 1] = A[1] + (B[1] - A[1]) * t; d[i + 2] = A[2] + (B[2] - A[2]) * t; d[i + 3] = 255;
       }
       g.putImageData(img, 0, 0);
       for (let n = 0; n < 900; n++) { // ripples: soft light and dark streaks across the water
@@ -2585,6 +2587,7 @@ const Render3D = {
 
   draw(ctx, canvas, m) {
     if (this.match !== m) this.build(m);
+    while (this.warm) this.warmStep(1000); // (play's starting: the rest at once)
     const r = this.renderer, [rw, rh] = this.fitResolution(canvas);
     if (r.domElement.width !== rw || r.domElement.height !== rh) r.setSize(rw, rh, false);
     const ex = SCREEN.ex, aspect = (W + 2 * ex) / H; // wide screens see more to the sides, same view in the middle
@@ -2621,9 +2624,11 @@ const Render3D = {
 
   // ---------- building the scene for a match ----------
 
-  build(m) {
+  // slowly: get everything ready a bit at a time afterwards (warmStep), instead of in one go.
+  build(m, slowly = false) {
     this.dispose();
     this.match = m;
+    this.warm = null;
     const { S, CX, CY } = ARENA, rim = 16, full = S + rim * 2, th = m.theme;
     const scene = this.scene = new THREE.Scene();
     const root = this.root = new THREE.Group(); // everything on the arena; the vault floor tilts it
@@ -2874,7 +2879,7 @@ const Render3D = {
     this.sleds = m.players.map(p => this.makeSled(p));
     this.buildDisplays(m);
     this.bolts = [];
-    this.prewarm(m);
+    this.prewarm(m, slowly);
   },
 
   // Everything that stands in the field: buoys or beacons, cargo pods, bolt printers, the rotor, lava pools, the
@@ -3070,7 +3075,7 @@ const Render3D = {
   // their shaders and upload their textures the first time they appear: a stutter in the middle of play. So one of
   // each is made now, while the scene is built (under the VS screen), compiled and uploaded, then hidden: the crates,
   // bolts and pods wait in their pools to be used, the skins stay hidden (keeping their shaders alive).
-  prewarm(m) {
+  prewarm(m, slowly) {
     const r = this.renderer, made = [];
     for (const type of m.powerupTypes()) { const cr = this.makeCrate(type); this.crates.push(cr); made.push(cr.g); }
     for (let k = 0; k < 2; k++) { const o = this.makeBolt(); this.bolts.push(o); made.push(o.g); o.ghost.visible = o.mag.visible = true; made.push(o.ghost, o.mag); }
@@ -3089,11 +3094,41 @@ const Render3D = {
     for (const o of made) if (o !== skins && o.parent === this.root) o.position.set(0, -300, 0); // (a bolt's ring and glow stay put on it)
     const hidden = [], culled = [];
     this.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
-    r.render(this.scene, this.camera);
-    for (const o of hidden) o.visible = false;
-    for (const o of culled) o.frustumCulled = true;
-    for (const o of made) o.visible = false;
+    const done = () => {
+      for (const o of hidden) o.visible = false;
+      for (const o of culled) o.frustumCulled = true;
+      for (const o of made) o.visible = false;
+      this.keepShaders();
+    };
+    if (!slowly) { r.render(this.scene, this.camera); done(); return; }
+    // a few things at a time, picked by layer: a camera that sees only layer WARM, the lights in it from the start
+    // (a shader depends on them)
+    const cam = this.camera.clone(), L = this.WARM, list = [];
+    cam.layers.set(L);
+    this.scene.traverse(o => { if (o.isLight) o.layers.enable(L); else if (o.material) list.push(o); });
+    this.warm = { list, cam, done, at: 0, n: 6 };
   },
+  WARM: 20,
+  // The next bit of a slow build, about ms long (one shader can take longer): call it each frame under the VS screen
+  // until it says true. Compiling an arena's 60 or so shaders in one go froze the screen for a second or two on slower PCs.
+  warmStep(ms = 10) {
+    const w = this.warm; if (!w) return true;
+    const t0 = performance.now(), L = this.WARM;
+    while (w.at < w.list.length) {
+      const some = w.list.slice(w.at, w.at + w.n), t = performance.now();
+      for (const o of some) o.layers.enable(L);
+      this.renderer.render(this.scene, w.cam);
+      for (const o of some) o.layers.disable(L);
+      w.at += some.length;
+      const d = performance.now() - t; w.n = d > ms * 0.6 ? Math.max(1, w.n >> 1) : Math.min(200, w.n * 2);
+      if (performance.now() - t0 > ms * 0.6) return false;
+    }
+    this.warm = null; w.done();
+    return true;
+  },
+  // three.js throws a shader away with the last material that used it, so every arena compiled them all again. Kept,
+  // the next arena only compiles what it alone has.
+  keepShaders() { for (const p of this.renderer.info.programs) if (!p.kept) { p.kept = true; p.usedTimes++; } },
 
   // ---------- pillar displays ----------
 
