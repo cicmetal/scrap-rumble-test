@@ -13,7 +13,7 @@
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 1, // bump whenever the match or these messages change: only the same version can play together
+  v: 2, // bump whenever the match or these messages change: only the same version can play together
   lib: 'https://cdn.jsdelivr.net/npm/@poki/netlib@0.0.21/dist/legacy.js',
   sri: 'sha384-SWxvzdosExvp+wJulUmZ65imEzFpJwgOdhN97yRNh6eWKbZJTzWTK3SMe5IBZkTr',
   max: 4,

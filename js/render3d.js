@@ -3332,7 +3332,7 @@ const Render3D = {
     roundRect(g, 20, 146, Math.max(12, 222 * (1 - p.boostCd / full)), 12, 6); g.fill();
     // power-ups it has running
     let x = 20;
-    for (const key of ['magnet', 'grow', 'shrink', 'shield', 'freeze']) {
+    for (const key of ['magnet', 'grow', 'turbo', 'shield']) {
       if (!(p[key] > 0)) continue;
       g.fillStyle = '#1c2133';
       roundRect(g, x, 164, 68, 24, 8); g.fill();
@@ -3942,7 +3942,7 @@ const Render3D = {
         Sound.ko();
       }
     }
-    // the pillar cannons (the redesign on test): one on top of each of his corner pillars, turning to aim, kicking back
+    // the pillar cannons: one on top of each of his corner pillars, turning to aim, kicking back
     // as it fires; their shots in flight as iron balls
     if (B.guns && B.guns.length) {
       if (!P.guns3) {
@@ -3954,7 +3954,10 @@ const Render3D = {
         const o = P.guns3[k], dx = Math.cos(g.yaw), dz = Math.sin(g.yaw);
         o.g.rotation.y = Math.atan2(dx, dz);
         o.barrel.position.z = 14 - g.kick * 9;
-        o.barrel.rotation.x = Math.PI / 2 + 0.14 - g.kick * 0.2; // (tipped down at the floor, jumping up as it fires)
+        o.droop = (o.droop || 0) + ((g.out > 0 ? 1 : 0) - (o.droop || 0)) * 0.14; // (knocked out: the barrel sags, smoking, till it's mended)
+        o.barrel.rotation.x = Math.PI / 2 + 0.14 - g.kick * 0.2 + o.droop * 0.25; // (tipped down at the floor, jumping up as it fires)
+        o.g.rotation.z = o.droop * 0.5 * g.side; // (its cart heeled over, a wheel in the air)
+        o.g.position.y = this.pillarTop() + o.droop * 9;
         o.glow.visible = !!g.aim && Math.sin(t * 24) > -0.2;
         o.g.visible = B.hp > 0 || (p.koAt != null && t - p.koAt < 1.5);
       });
@@ -7579,7 +7582,7 @@ const Render3D = {
       // while it's a Lightning Shot), violet (a Glitch or Curve bolt)
       o.g.scale.setScalar(b.r / CFG.ballRadius);
       if (kind === 'danger') { o.mat.color.set(b.heavy > 0 ? '#3a1714' : '#ff8a6a'); o.mat.emissive.set(BOLT_DANGER.danger); o.mat.emissiveIntensity = (b.heavy > 0 ? 0.55 : 0.85) + 0.25 * Math.sin(t * 14); }
-      else if (kind === 'stun') { o.mat.color.set('#e4f8ff'); o.mat.emissive.set(BOLT_DANGER.stun); o.mat.emissiveIntensity = b.charged || b.volt ? 0.5 + Math.random() * 0.9 : 0.65; }
+      else if (kind === 'ice') { o.mat.color.set('#e4f8ff'); o.mat.emissive.set(BOLT_DANGER.ice); o.mat.emissiveIntensity = b.charged || b.volt ? 0.5 + Math.random() * 0.9 : 0.65; }
       else if (kind === 'tricky') { o.mat.color.set('#efe4ff'); o.mat.emissive.set(BOLT_DANGER.tricky); o.mat.emissiveIntensity = 0.7 + 0.2 * Math.sin(t * 9); }
       if (b.glitch > 0 && Math.random() < 0.25) o.g.visible = false;
       if (b.inWell > 0) o.g.visible = false; // (inside the Gravity Well)
@@ -7938,7 +7941,7 @@ const Render3D = {
       mat.emissive.set(glow || s.base || '#000000');
       mat.emissiveIntensity = (p.hitFlash > 0 ? (kit && kit.lights ? 0.25 : 0.8) : glow ? 0.35 + Math.sin(t * 12) * 0.15 : s.base ? 0.35 : 0) * (1 - downK);
     }
-    const stripe = p.grow > 0 ? POWERUPS.grow.color : p.shrink > 0 ? POWERUPS.shrink.color : p.char.color;
+    const stripe = p.grow > 0 ? POWERUPS.grow.color : p.turbo > 0 ? POWERUPS.turbo.color : p.char.color;
     s.stripeMat.color.set(stripe);
     if (kit) for (const m of kit.stripeMats) {
       m.color.set(stripe); m.emissive.set(stripe);

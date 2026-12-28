@@ -176,7 +176,7 @@ Object.assign(Render3D, {
     R.tops = [cloth(plain, 56, 66, 47, -124, 249, -2), cloth(plain, 56, 66, 36, 124, 237, -2)];
     R.flag = cloth(flagTex, 46, 46, 28, -124, 292, -9, true); R.flag.o.castShadow = false;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 34, 6), mat3('#25262b', { metalness: 0.6, roughness: 0.4 })); pole.position.set(-124, 278, -9); rig.add(pole);
-    if (m.boss.def.chest && m.boss.track && !m.teams) { // the treasure chest, up on the stern castle's roof till it's knocked off
+    if (m.boss.def.chest && m.boss.solo && !m.teams) { // the treasure chest, up on the stern castle's roof till it's knocked off
       R.box = this.makeChest(); const g = R.box.g; if (g.parent) g.parent.remove(g); rig.add(g); g.scale.setScalar(0.46); g.position.set(-133, 71, 24); g.rotation.y = 0.12; g.visible = true; R.box.halo.visible = false;
     }
     R.flash = R.guns.map(o => { const h = this.halo('#ffb040', 1); h.visible = false; this.root.add(h); return { h, o, t: 9 }; });
@@ -285,6 +285,7 @@ Object.assign(Render3D, {
     R.halo.visible = H > 0.1; R.halo.scale.setScalar(0.5 + 0.45 * H * flick); R.halo.material.opacity = clamp(0.32 * H, 0, 0.5);
     for (const f of R.flash) { f.t += dt; f.h.visible = f.t < 0.12; if (f.h.visible) { this.root.worldToLocal(f.o.getWorldPosition(f.h.position)); f.h.scale.setScalar(95 * (1 - f.t * 4)); } }
     // smoke from his stovepipe: thin while he's calm, thick and dark as he heats up; black and heavy once he's out
+    if (P.guns3 && !out) B.guns.forEach((g, k) => { const o = P.guns3[k]; if (g.out > 0 && t > (o.smokeT || 0)) { o.smokeT = t + 0.11; this.rustPuff(R, o.barrel, Math.random() < 0.3 ? '#8a847d' : '#f1ede6', 46, 80); } }); // (a knocked-out cannon smokes)
     if (t > R.puffT && R.stack && s.g.visible && (R.lit || out)) { R.puffT = t + (out ? 0.07 : H > 0.8 ? 0.12 : 0.26); this.rustPuff(R, out && Math.random() < 0.6 ? R.glow : R.stack, out ? (R.die < 0.8 ? '#cfc9c2' : '#1f1b19') : H > 0.8 ? '#3f3732' : '#857c74', out ? 24 : 11 + 8 * H, 42 + 30 * H); }
     for (const q of R.puffs) { if (q.life <= 0) { q.s.visible = false; continue; } q.life -= dt; const k = 1 - Math.max(0, q.life) / q.max; q.v.multiplyScalar(Math.max(0, 1 - 0.9 * dt)); q.s.position.addScaledVector(q.v, dt); q.s.position.x += 5 * dt * Math.sin(t + q.a * 9); q.s.scale.setScalar(q.size * (1 + 2 * k)); q.s.material.opacity = q.a * Math.min(1, k * 7) * Math.pow(1 - k, 0.8); }
     this.rustSparks(R, t, dt, H, out);

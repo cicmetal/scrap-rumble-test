@@ -508,7 +508,7 @@ function drawPowerIcon(ctx, type, x, y, s) {
       }
       break;
     }
-    case 'shrink': { // lightning bolt
+    case 'charge': { // lightning bolt
       const pts = [[0.15, -0.65], [-0.38, 0.08], [-0.03, 0.08], [-0.15, 0.65], [0.4, -0.12], [0.05, -0.12]];
       ctx.beginPath();
       pts.forEach(([px, py]) => ctx.lineTo(px * s, py * s));
@@ -557,15 +557,13 @@ function drawPowerIcon(ctx, type, x, y, s) {
       flame(0.55, '#ffd166');
       break;
     }
-    case 'freeze': { // EMP pulse
-      ctx.strokeStyle = '#e0fbff';
-      ctx.lineWidth = s * 0.12;
-      for (const k of [1, 2]) {
-        ctx.beginPath(); ctx.arc(0, 0, k * s * 0.28, -0.75, 0.75); ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, 0, k * s * 0.28, Math.PI - 0.75, Math.PI + 0.75); ctx.stroke();
+    case 'turbo': { // two chevrons, racing right
+      ctx.strokeStyle = '#e0f4ff';
+      ctx.lineWidth = s * 0.2;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const x of [-0.38, 0.1]) {
+        ctx.beginPath(); ctx.moveTo((x - 0.06) * s, -s * 0.44); ctx.lineTo((x + 0.32) * s, 0); ctx.lineTo((x - 0.06) * s, s * 0.44); ctx.stroke();
       }
-      ctx.fillStyle = '#e0fbff';
-      ctx.beginPath(); ctx.arc(0, 0, s * 0.13, 0, Math.PI * 2); ctx.fill();
       break;
     }
   }

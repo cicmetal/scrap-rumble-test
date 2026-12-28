@@ -74,7 +74,7 @@ class Match {
       ctrl: !pn ? null : net ? (i === net.me ? 'solo' : 'net') : humans.length ? humans[pn - 1].ctrl : 'solo',
       lives: this.maxLives, alive: true, place: 0, kos: 0, dmg: 0, score: 0, vel: 0,
       u: ARENA.S / 2, target: ARENA.S / 2, think: 0,
-      grow: 0, growN: 0, shrink: 0, stun: 0, shield: 0, freeze: 0, magnet: 0, hitFlash: 0, lifeFlash: 0,
+      grow: 0, growN: 0, stun: 0, shield: 0, turbo: 0, magnet: 0, hitFlash: 0, lifeFlash: 0,
       boostT: 0, boostCd: 0, pushT: 0, pushCd: 0, pushId: 0, urgency: 9, goldT: 0,
       lookAt: null, lookX: ARENA.CX, lookY: ARENA.CY, // where its head is turned (see updateLook)
       ability: ABILITIES[char.ability], abilityCd: ABILITIES[char.ability].cd / 2, armed: false,
@@ -142,7 +142,7 @@ class Match {
     this.time = 0;
     this.countdown = 3.2;
     // the final boss's entrance (EPIC): seconds of cinematic before the countdown, and slow motion (seconds left)
-    this.cine = this.stage && this.stage.epic && this.stage.boss ? EPIC.cine : this.stage && this.stage.track && this.stage.boss ? BOSSES[this.stage.boss].show.cine : this.stage && this.stage.bonus ? BONUS_CINE.cine : 0;
+    this.cine = this.stage && this.stage.epic && this.stage.boss ? EPIC.cine : this.stage && (this.stage.track || this.stage.docked) && this.stage.boss ? BOSSES[this.stage.boss].show.cine : this.stage && this.stage.bonus ? BONUS_CINE.cine : 0;
     this.cineT = 0;
     this.slowT = 0;
     this.nextPower = rand(...CFG.powerupEvery);
@@ -579,7 +579,9 @@ class Match {
         this.sink(pl);
         return true;
       }
-      if (this.bounceCircle(b, pl.x, pl.y, CFG.pillar) !== null) { b.curve = null; Sound.wall(Math.hypot(b.vx, b.vy)); }
+      if (this.bounceCircle(b, pl.x, pl.y, CFG.pillar) !== null) {
+        if (this.boss && this.boss.gunHit) this.boss.gunHit(pl, b); // (Rustbeard's pillar cannons can be knocked out)
+        b.curve = null; Sound.wall(Math.hypot(b.vx, b.vy)); }
     }
     return false;
   }
@@ -812,7 +814,7 @@ class Match {
     if (J.state !== 'idle') return;
     J.state = 'spin'; J.t = KEEPER.jackpot.spin; J.owner = b.owner; J.hits++;
     J.next = this.players[b.owner] ? pick(KEEPER.jackpot.prizes) : 'bust'; // (decided now: the 3D wheel spins down onto it)
-    this.tip('jackpot', J.x, J.y, 50, 'WHEEL OF FORTUNE', 'Hit it with a bolt to spin it: extra bolts at your rival, a freeze, bonus coins... or a bust!', '#ffd700');
+    this.tip('jackpot', J.x, J.y, 50, 'WHEEL OF FORTUNE', 'Hit it with a bolt to spin it: extra bolts at your rival, an ice wall over your core, bonus coins... or a bust!', '#ffd700');
     Sound.power(b.owner === 0 ? 1 : 0.6);
   }
 
@@ -833,7 +835,7 @@ class Match {
       Sound.launch();
     };
     if (prize === 'bolts') { show('JACKPOT! BOLTS!', '#ffd700'); shoot(foe, p.k, JK.bolts); }
-    else if (prize === 'freeze') { show(`${foe.char.name.toUpperCase()} FROZEN!`, '#9be7ff'); foe.freeze = JK.freeze; Sound.power(1); }
+    else if (prize === 'ice') { show(p.ctrl ? 'ICE WALL! CORE SEALED' : `${p.char.name.toUpperCase()}: ICE WALL!`, '#9be7ff'); p.shield = Math.max(p.shield, JK.ice); Sound.power(1); }
     else if (prize === 'coins') {
       if (p === V.p) { // Nugget pockets it: his gold patched up (a bit of health back)
         p.lives = Math.min(p.maxLives, p.lives + 1);
@@ -1103,9 +1105,8 @@ class Match {
   }
 
   paddleLen(p) {
-    // Wide Sleds (each one picked up while it lasts) stack, x1.35 each, up to 80% of the goal;
-    // Short Circuit shrinks, but never below CFG.paddleMin
-    const len = CFG.paddleLen * p.char.size * (p.grow > 0 ? 1.35 ** p.growN : 1) * (p.shrink > 0 ? 0.6 : 1) * (p.half ? 0.8 : 1);
+    // Wide Sleds (each one picked up while it lasts) stack, x1.35 each, up to 80% of the goal
+    const len = CFG.paddleLen * p.char.size * (p.grow > 0 ? 1.35 ** p.growN : 1) * (p.half ? 0.8 : 1);
     return clamp(len, CFG.paddleMin, (ARENA.S - 2 * CFG.corner) * (p.half ? 0.45 : CFG.paddleMaxGoal)); // (sharing a wall: half of it at most)
   }
 
@@ -1152,9 +1153,9 @@ class Match {
       if (p.grow <= 0) p.growN = 0;
       p.stun = Math.max(0, p.stun - dt);
       p.magnet = Math.max(0, p.magnet - dt);
-      p.shrink = Math.max(0, p.shrink - dt);
       p.shield = Math.max(0, p.shield - dt);
-      p.freeze = Math.max(0, p.freeze - dt);
+      p.turbo = Math.max(0, p.turbo - dt);
+      p.tape = p.alive ? Math.max(0, (p.tape || 0) - dt) : 0;
       p.goldT = Math.max(0, p.goldT - dt);
       p.mirror = Math.max(0, (p.mirror || 0) - dt);
       if (!p.alive) p.mirror = 0;
@@ -1197,7 +1198,7 @@ class Match {
     p.pushCd = Math.max(0, p.pushCd - dt);
     if (!p.alive) { p.mv = 0; return; }
     const len = this.paddleLen(p), u0 = p.u, remote = this.puppet && !p.human; // (a guest's screen: the others just glide on till the host's next word)
-    let speed = CFG.paddleSpeed * p.char.speed * (p.freeze > 0 ? 0.4 : 1) * (p.stun > 0 ? 0 : 1) * (p.rage ? 1.15 : 1); // stunned: stuck (rage: Nugget's half-health fury)
+    let speed = CFG.paddleSpeed * p.char.speed * (p.turbo > 0 ? POWERUPS.turbo.speed : 1) * (p.stun > 0 ? 0 : 1) * (p.rage ? 1.15 : 1); // stunned: stuck (only Rustbeard, by his own guns' recoil: nothing stuns a player) (rage: Nugget's half-health fury)
     if (p.boostT > 0) { // a boost surges in fast and fades out (no sudden jump or stop at either end)
       const into = (CFG.boostTime - p.boostT) / 0.06, left = p.boostT / 0.22;
       speed *= 1 + (CFG.boostSpeed - 1) * clamp(Math.min(into, left), 0, 1);
@@ -1403,15 +1404,8 @@ class Match {
       case 'grab': p.magnet = p.magnetMax = Math.max(p.magnet, a.dur); p.grabShot = true; break; // (see fireHeld)
       case 'gold': p.goldT = a.dur; break;
       case 'fix':
-        if (p.lives >= p.maxLives && p.tape) { if (p.human) this.text(px, py - 30, 'Already in one piece', '#ffffff', 0.8); return; }
-        if (p.lives < p.maxLives) {
-          for (const q of this.teams ? this.players.filter(q => q.alive && q.team === p.team) : [p]) { // 2v2: the team's shared lives
-            q.lives = Math.min(q.maxLives, q.lives + a.heal);
-          }
-          this.text(...toWorld(p.i, ARENA.S / 2, 60), `+${a.heal}`, '#7CFC9A', 1, 30);
-        }
         p.fixN = (p.fixN || 0) + 1; // (sets off Patch's siren and his emergency face)
-        p.tape = true; // the goal's taped over: the next bolt that comes at it bounces off (see collide)
+        p.tape = a.dur; // the goal's taped over: a bolt that comes at it bounces off, which repairs a life (see tapeStop)
         break;
       case 'brake': {
         const s = SIDES[p.i];
@@ -1434,7 +1428,8 @@ class Match {
         break;
       }
     }
-    p.abilityCd = a.cd * (p.rage ? KEEPER.cd : 1); // (Nugget in a rage: his Gold Rush comes round sooner)
+    if (p.spare) { p.spare = false; p.abilityCd = 0.6; } // (a Recharge cube picked up with it already charged: once more, right away)
+    else p.abilityCd = a.cd * (p.rage ? KEEPER.cd : 1); // (Nugget in a rage: his Gold Rush comes round sooner)
     p.stats.abilities++;
     p.abilityAt = this.time; // (the 3D view fires its burst: a column of light and a shockwave, see Render3D.animatePowers)
     if (p.human || (p.ctrl && p.ctrl !== 'net')) this.banner = { p, key: p.char.ability, t: 1.7, max: 1.7 }; // your own: a big banner (UI.drawPowerBanner)
@@ -1459,7 +1454,7 @@ class Match {
       case 'heart': return p.heart ? { on: true, frac: p.heart.t / a.dur, wait: `${p.heart.left} LEFT` } : off;
       case 'grab': return p.magnet > 0 && p.grabShot ? { on: true, frac: p.magnet / (p.magnetMax || a.dur) } : off;
       case 'gold': return p.goldT > 0 ? { on: true, frac: p.goldT / a.dur } : off;
-      case 'fix': return p.tape ? { on: true, frac: null, wait: '1 BOLT' } : off;
+      case 'fix': return p.tape > 0 ? { on: true, frac: p.tape / a.dur, wait: '1 BOLT' } : off;
     }
     return off;
   }
@@ -1476,9 +1471,8 @@ class Match {
       case 'static': case 'glitch': case 'wrecker': case 'curve': return p.urgency < 0.7 && !miss;
       case 'turret': return p.urgency < 0.8;
       case 'mirror': return p.urgency < 0.8;
-      case 'wormhole': case 'heart': return p.urgency < 0.35 && miss;
+      case 'wormhole': case 'heart': case 'fix': return p.urgency < 0.35 && miss;
       case 'grab': case 'gold': return p.urgency < 0.6;
-      case 'fix': return p.lives <= p.maxLives - 2 || (!p.tape && p.urgency < 0.35 && miss);
       case 'brake': return p.urgency < 0.5;
     }
     return false;
@@ -1687,9 +1681,7 @@ class Match {
       const p = this.wallOwner(i), s = SIDES[i];
       const [u, d] = toLocal(i, b.x, b.y);
       const vd = b.vx * s.nx + b.vy * s.ny;
-      // a Wrecking Ball that plowed through this wall's sled: once it's well clear, the sled is solid to it again
       // (it used to stay see-through to that bolt for good, so the bolt could come back and pass through it again)
-      if (b.plowed && b.ignore === i && d > CFG.paddleInset + 70) { b.ignore = -1; b.plowed = false; }
 
       // The sled is solid from every side: a bolt sneaking in behind it from a corner bounce
       // still gets batted back out. Bolts in front moving away (just hit) are left alone.
@@ -1704,7 +1696,6 @@ class Match {
           // the curved bumper in front of it
           const bump = d > A.front && Math.abs(u - A.cu) <= A.len / 2 && Math.hypot(u - A.cu, d - A.cd) < A.R + b.r;
           if (!bump && (u - cu) ** 2 + (d - cd) ** 2 >= b.r * b.r) continue;
-          if (b.heavy > 0 && !this.sameTeam(b.owner, q.k)) { this.plow(b, q, u); hit = true; break; } // a Wrecking Ball goes straight through
           this.paddleHit(b, q, u, false, false, c);
           return false;
         }
@@ -1736,7 +1727,7 @@ class Match {
           || !!(this.keeper && i === this.keeper.p.i && this.keeper.door.state === 'shut'); // (the vault door rolled shut)
         const taped = inGoal && !shielded && this.riders[i].find(q => q.alive && q.tape); // Patch's Duct Tape: holds for one bolt
         if (taped) {
-          taped.tape = false;
+          this.tapeStop(taped, i);
           this.wallBounce(b, i, u);
           this.burst(b.x, b.y, ABILITIES.fix.color, 16, 220);
           this.text(...toWorld(i, u, 45), 'TAPED!', ABILITIES.fix.color, 1, 24);
@@ -1789,17 +1780,13 @@ class Match {
   }
 
   // A Wrecking Ball meets a rival's sled: the sled is shoved aside and stunned, and the bolt keeps going.
-  plow(b, p, u) {
-    const ab = ABILITIES.wrecker, len = this.paddleLen(p);
-    const side = Math.sign(p.u - u) || 1, lo = CFG.corner + len / 2, hi = ARENA.S - CFG.corner - len / 2;
-    p.u = clamp(u + side * (len / 2 + b.r + 30), lo, hi);
-    p.stun = Math.max(p.stun, ab.stun);
-    b.ignore = p.i; b.plowed = true; // it doesn't bounce off this sled on its way through (only that once: see collide)
-    this.unheavy(b);
-    this.shake = Math.max(this.shake, 10);
-    this.burst(b.x, b.y, ab.color, 26, 300);
-    this.text(b.x, b.y - 24, 'WRECKED!', ab.color, 1);
-    Sound.smash();
+  // Patch's Duct Tape just stopped a bolt at wall i: it's used up, and it repairs a life (2v2: one of the team's).
+  tapeStop(p, i) {
+    p.tape = 0;
+    const heal = ABILITIES.fix.heal;
+    if (this.puppet || p.lives >= p.maxLives) return; // (online: the host's word)
+    for (const q of this.teams ? this.players.filter(q => q.alive && q.team === p.team) : [p]) q.lives = Math.min(q.maxLives, q.lives + heal);
+    this.text(...toWorld(i, ARENA.S / 2, 60), `+${heal}`, '#7CFC9A', 1, 30);
   }
 
   unheavy(b) { b.heavy = 0; b.r = CFG.ballRadius; }
@@ -1808,22 +1795,18 @@ class Match {
   // Lightning Shot, a bolt out of Magna's magnet) by as much as that ability allows.
   capBoost(b) { return Math.max(b.fire ? PACE.fireCap : 1, b.fast || 1); }
 
-  // Effects a bolt carries from an armed hit, each frame: Static Shot freezes the sled it's flying at once it's
-  // close, Glitch Bolt jumps sideways once, and a Wrecking Ball turns back into a bolt after a while.
+  // Effects a bolt carries from an armed hit, each frame: a Lightning Shot is aimed as it
+  // leaves, Glitch Bolt jumps sideways once, and a Wrecking Ball turns back into a bolt after a while.
   ballEffects(b, dt) {
     if (b.heavy > 0 && (b.heavy -= dt) <= 0) this.unheavy(b);
-    if (b.charged) { // Lightning Shot: as it leaves the sled, lightning freezes the sled it's flying at
+    if (b.charged) { // Lightning Shot: as it leaves the sled, it's aimed dead straight at the open side of the goal it's flying at
       const ab = ABILITIES.static, q = this.headingFor(b);
       b.charged = false;
       if (q) {
         const [tx, ty] = toWorld(q.i, this.openU(q), -10), sp = Math.hypot(b.vx, b.vy), dd = Math.hypot(tx - b.x, ty - b.y) || 1;
-        q.stun = Math.max(q.stun, Math.min(3, Math.max(ab.stun, dd / (sp || 1) + 0.2))); // (frozen till the bolt gets there, even a slow one)
-        b.vx = (tx - b.x) / dd * sp; b.vy = (ty - b.y) / dd * sp; // dead straight at the side its frozen sled leaves open
+        b.vx = (tx - b.x) / dd * sp; b.vy = (ty - b.y) / dd * sp; // (it can still be blocked, by a quick sled)
         b.spin = 0;
-        const [qx, qy] = toWorld(q.i, q.u, CFG.paddleInset);
-        this.zaps.push({ x1: b.x, y1: b.y, x2: qx, y2: qy, color: ab.color, life: 0.5 });
-        this.burst(qx, qy, ab.color, 16, 200);
-        this.text(qx, qy - 40, 'FROZEN!', ab.color, 1);
+        this.burst(b.x, b.y, ab.color, 16, 200);
         Sound.power(q.human || (this.players[b.owner] || {}).human ? 1 : 0.5); // (a boss can own it: its magnet caught it)
       }
     }
@@ -2002,7 +1985,7 @@ class Match {
         case 'curve': b.curve = { home: true, w: 1, t: ab.dur, target: null }; say('CURVE!'); break; // see homeTurn
         case 'static': b.charged = b.volt = true; sp *= ab.boost; b.fast = ab.boost; say('LIGHTNING!'); break; // see ballEffects
         case 'glitch': b.glitch = true; say('GLITCH!'); break;
-        case 'wrecker': b.heavy = ab.dur; b.r = ab.r; b.wreck = true; say('WRECKING BALL!'); this.shake = Math.max(this.shake, 6); break;
+        case 'wrecker': b.heavy = ab.dur; b.r = ab.r; b.wreck = true; sp *= ab.boost; b.fast = ab.boost; say('WRECKING BALL!'); this.shake = Math.max(this.shake, 6); break;
       }
     }
     // a sled moving as it hits puts spin on the bolt, which curves it a little (a Curve Ball does its own thing)
@@ -2275,13 +2258,11 @@ class Match {
     this.over = true;
   }
 
-  // The power cubes that can turn up in this match (the arena briefing lists them too). Just you and a boss: no
-  // rivals for Short Circuit or EMP to hit, so those don't turn up.
+  // The power cubes that can turn up in this match (the arena briefing lists them too).
   powerupTypes() {
     if (this.vault) return VAULT.powerups;
-    const solo = this.boss && this.players.every(q => !q.alive || this.rivalsOf(q).length === 0);
     const own = this.stage && this.stage.powerups; // (each arena has its own few, fitting its theme; see STAGES)
-    return (own || Object.keys(POWERUPS)).filter(k => !solo || (k !== 'shrink' && k !== 'freeze'));
+    return own || Object.keys(POWERUPS);
   }
 
   // Where the next cube goes: anywhere across the open field (not just the middle), clear of the towers, bumpers,
@@ -2364,9 +2345,8 @@ class Match {
 
   applyPowerup(pu, b) {
     const p = this.players[b.owner], def = POWERUPS[pu.type];
-    const rivals = this.rivalsOf(p);
     switch (pu.type) {
-      case 'grow': p.grow = def.dur; p.growN++; p.shrink = 0; break; // stacks while it lasts
+      case 'grow': p.grow = def.dur; p.growN++; break; // stacks while it lasts
       case 'magnet':
         p.magnet = p.magnetMax = def.dur;
         p.grabShot = false; // (a cube's magnet: its bolts don't fire out fast like Magna's)
@@ -2375,9 +2355,11 @@ class Match {
           UI.say(Input.touch ? 'Magnet! Bolts stick to your sled: tap PUSH to fire them all' : `Magnet! Bolts stick to your sled: press ${Input.usingPad ? 'A' : ctrlLabels(p.ctrl, p.i).push} to fire them all`);
         }
         break;
-      case 'shrink': for (const q of rivals) { q.shrink = def.dur; q.grow = q.growN = 0; } this.hitRivals(p, rivals, def.color, 'SHRUNK!'); break;
+      case 'charge': // the ability's ready at once; already charged (or its hit still to come), it can be used twice in a row
+        if (p.abilityCd > 0 && !p.armed) p.abilityCd = 0; else p.spare = true;
+        break;
       case 'shield': p.shield = def.dur; break;
-      case 'freeze': for (const q of rivals) q.freeze = def.dur; this.hitRivals(p, rivals, def.color, 'SLOWED!'); break;
+      case 'turbo': p.turbo = def.dur; break;
       case 'fire':
         if (!b.fire) { b.fire = true; b.vx *= 1.5; b.vy *= 1.5; }
         break;
@@ -2392,16 +2374,6 @@ class Match {
     p.stats.powerups++;
     this.burst(pu.x, pu.y, def.color, 20, 220);
     this.callout(p, 'power', pu.type, def.label, def.what, def.color);
-  }
-
-  // Lightning lines from p to every rival an effect hit; the player gets told what happened to them.
-  hitRivals(p, rivals, color, what) {
-    const from = toWorld(p.i, p.u, CFG.paddleInset);
-    for (const q of rivals) {
-      const to = toWorld(q.i, q.u, CFG.paddleInset);
-      this.zaps.push({ x1: from[0], y1: from[1], x2: to[0], y2: to[1], color, life: 0.5 });
-      if (q.ctrl) this.text(...toWorld(q.i, q.u, 70), what, color, 1.3, 30);
-    }
   }
 
   // A pop-up by a bot's sled: an icon, what it just used or picked up, and what that does.
@@ -3603,8 +3575,8 @@ class Match {
       ctx.globalAlpha = 1;
     }
     const [x, y, w, h] = localRect(p.i, p.u - len / 2, p.u + len / 2, CFG.paddleInset - half, CFG.paddleInset + half);
-    if (p.freeze > 0 || p.stun > 0) { ctx.fillStyle = 'rgba(160,230,255,0.55)'; roundRect(ctx, x, y, w, h, half); ctx.fill(); }
-    if (p.stun > 0) { // stunned (Static Shot, Wrecking Ball): crackling sparks, it can't move
+    if (p.stun > 0) { ctx.fillStyle = 'rgba(160,230,255,0.55)'; roundRect(ctx, x, y, w, h, half); ctx.fill(); }
+    if (p.stun > 0) { // stunned: crackling sparks, it can't move
       ctx.strokeStyle = '#9ff3ff';
       ctx.lineWidth = 2;
       for (let k = 0; k < 4; k++) {
@@ -3613,7 +3585,7 @@ class Match {
       }
     }
     if (p.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; roundRect(ctx, x, y, w, h, half); ctx.fill(); }
-    for (const [key, on] of [['grow', p.grow > 0], ['shrink', p.shrink > 0]]) { // bigger / shrunk: colored outline
+    for (const [key, on] of [['grow', p.grow > 0], ['turbo', p.turbo > 0]]) { // bigger / faster: colored outline
       if (!on) continue;
       ctx.strokeStyle = POWERUPS[key].color;
       ctx.globalAlpha = 0.6 + Math.sin(this.time * 8) * 0.3;
@@ -3637,7 +3609,7 @@ class Match {
     // the bot riding the sled, sitting slightly toward its own goal, watching its bolt (see updateLook)
     const [bx, by] = toWorld(p.i, p.u, CFG.paddleInset - 7);
     const bob = Math.sin(this.time * 6 + p.i) * 1.2;
-    drawBot(ctx, bx, by + bob, 16, p.freeze > 0 || p.stun > 0 ? '#a8d8ea' : p.char.color, p.lookX, p.lookY, p.char.id);
+    drawBot(ctx, bx, by + bob, 16, p.stun > 0 ? '#a8d8ea' : p.char.color, p.lookX, p.lookY, p.char.id);
   }
 
   // The direction a caught bolt will fire when it's released: set by where it sits on the sled, the same
@@ -3693,7 +3665,7 @@ class Match {
     if (b.inWell > 0) return; // (inside the Gravity Well)
     if (b.held) this.drawHeld(ctx, b);
     this.drawTrail(ctx, b);
-    const kind = boltKind(b), glowCol = { danger: 'rgba(255,59,47,0.42)', stun: 'rgba(76,201,240,0.35)', tricky: 'rgba(180,108,255,0.35)' };
+    const kind = boltKind(b), glowCol = { danger: 'rgba(255,59,47,0.42)', ice: 'rgba(76,201,240,0.35)', tricky: 'rgba(180,108,255,0.35)' };
     ctx.fillStyle = kind ? glowCol[kind] : 'rgba(125,249,255,0.18)';
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (kind ? 2 : 1.6), 0, Math.PI * 2); ctx.fill();
     // an Overclocked bolt always shows as the orange nut, so the danger reads whatever the skin
@@ -3713,7 +3685,7 @@ class Match {
       ctx.globalAlpha = 1;
     }
     if (b.charged || b.volt) { // Lightning Shot: crackling sparks around it
-      ctx.strokeStyle = BOLT_DANGER.stun;
+      ctx.strokeStyle = BOLT_DANGER.ice;
       ctx.lineWidth = 2;
       for (let k = 0; k < 3; k++) {
         const a = rand(0, Math.PI * 2);
@@ -3736,7 +3708,7 @@ class Match {
     }
     if (b.slowT > 0 || b.curve) { // slowed by Time Brake (clock ring) or bending from a Curve Ball (spinning arcs)
       const r = b.r + 8;
-      ctx.strokeStyle = BOLT_DANGER[b.curve ? 'tricky' : 'stun']; // (violet: a tricky path; ice blue: slowed)
+      ctx.strokeStyle = BOLT_DANGER[b.curve ? 'tricky' : 'ice']; // (violet: a tricky path; ice blue: slowed)
       ctx.lineWidth = 3;
       ctx.globalAlpha = b.curve ? 1 : Math.min(1, b.slowT * 2);
       if (b.curve) {

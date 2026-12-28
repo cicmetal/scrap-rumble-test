@@ -23,7 +23,7 @@ const CFG = {
   lives: 12,           // quick match (cup stages set their own): about 2.5 minutes
   corner: 120,         // solid wall length at each end of a side (the pillar covers it); the goal is between them
   paddleLen: 140,
-  paddleMin: 85,       // a shrunk sled is never shorter than this
+  paddleMin: 85,       // a sled is never shorter than this
   paddleMaxGoal: 0.8,  // stacked growing stops at this fraction of the goal's width
   paddleThick: 22,
   paddleInset: 26,     // distance from the goal line to the paddle
@@ -78,16 +78,16 @@ const COPYRIGHT = `© 2026 ${STUDIO}. All rights reserved.`;
 // ability: the bot's own special move (see ABILITIES), usable whenever it has recharged.
 const CHARACTERS = [
   { id: 'sprocket', name: 'Rivet',    color: '#d4d9e1', tag: 'Still standing', ability: 'wall',    speed: 1.00, size: 1.00, boost: 1.00, power: 1.00 },
-  { id: 'volt',     name: 'Volt',     color: '#4cc9f0', tag: 'Too fast to fix',          ability: 'static',    speed: 1.15, size: 0.90, boost: 1.00, power: 1.00 },
+  { id: 'volt',     name: 'Volt',     color: '#4cc9f0', tag: 'Too fast to fix',          ability: 'static',    speed: 1.15, size: 1.05, boost: 1.00, power: 1.00 },
   { id: 'rusty',    name: 'Rusty',    color: '#a0562e', tag: 'Slow, wide and stubborn',  ability: 'turret',   speed: 0.88, size: 1.18, boost: 0.90, power: 1.00 },
-  { id: 'pixel',    name: 'Pixel',    color: '#7bd88f', tag: 'Now you see it...',        ability: 'glitch',  speed: 1.00, size: 0.95, boost: 1.40, power: 0.95 },
-  { id: 'boomer',   name: 'Boomer',   color: '#ff7a2a', tag: 'Hits like a wrecking ball', ability: 'wrecker',   speed: 0.95, size: 1.00, boost: 1.00, power: 1.20, unlock: { cup: 0 } },
-  { id: 'chrome',   name: 'Chrome',   color: '#4a505e', body: '#24252d', tag: 'Polished to perfection', ability: 'mirror',speed: 1.07, size: 1.07, boost: 1.10, power: 1.05, unlock: { cup: 1 } },
-  { id: 'magna',    name: 'Magna',    color: '#e63946', tag: 'Nothing gets past her pull', ability: 'grab',  speed: 1.02, size: 1.05, boost: 0.95, power: 1.05, unlock: { cup: 2 } },
-  { id: 'patch',    name: 'Patch',    color: '#2dd4bf', tag: 'Held together with tape',  ability: 'fix',     speed: 0.95, size: 1.08, boost: 1.00, power: 0.95, unlock: { boss: 'captain' } },
+  { id: 'pixel',    name: 'Pixel',    color: '#7bd88f', tag: 'Now you see it...',        ability: 'glitch',  speed: 1.00, size: 1.00, boost: 1.40, power: 0.95 },
+  { id: 'boomer',   name: 'Boomer',   color: '#ff7a2a', tag: 'Hits like a wrecking ball', ability: 'wrecker',   speed: 1.00, size: 1.15, boost: 1.00, power: 1.20, unlock: { cup: 0 } },
+  { id: 'chrome',   name: 'Chrome',   color: '#4a505e', body: '#24252d', tag: 'Polished to perfection', ability: 'mirror',speed: 1.07, size: 1.04, boost: 1.10, power: 1.05, unlock: { cup: 1 } },
+  { id: 'magna',    name: 'Magna',    color: '#e63946', tag: 'Nothing gets past her pull', ability: 'grab',  speed: 1.05, size: 1.14, boost: 0.95, power: 1.05, unlock: { cup: 2 } },
+  { id: 'patch',    name: 'Patch',    color: '#2dd4bf', tag: 'Held together with tape',  ability: 'fix',     speed: 0.95, size: 1.00, boost: 1.00, power: 0.95, unlock: { boss: 'captain' } },
   { id: 'tick',     name: 'Tick',     color: '#818cf8', tag: 'Always right on time',     ability: 'brake',   speed: 1.05, size: 0.95, boost: 1.15, power: 1.00, unlock: { stages: 8 } },
-  { id: 'spinner',  name: 'Spinner',  color: '#8e0c26', tag: 'Never hits it straight',   ability: 'curve',   speed: 1.04, size: 1.00, boost: 1.05, power: 1.08, unlock: { boss: 'junkking' } },
-  { id: 'nugget',   name: 'Nugget',   color: '#ffd23f', tag: 'Found at the bottom of the vault', ability: 'gold', speed: 1.08, size: 1.05, boost: 1.15, power: 1.10, unlock: { vault: true } },
+  { id: 'spinner',  name: 'Spinner',  color: '#8e0c26', tag: 'Never hits it straight',   ability: 'curve',   speed: 1.04, size: 1.13, boost: 1.05, power: 1.08, unlock: { boss: 'junkking' } },
+  { id: 'nugget',   name: 'Nugget',   color: '#ffd23f', tag: 'Found at the bottom of the vault', ability: 'gold', speed: 1.08, size: 1.06, boost: 1.15, power: 1.10, unlock: { vault: true } },
   { id: 'nova',     name: 'Nova',     color: '#a970ff', body: '#3f4fa8', tag: 'Comes back every day', ability: 'wormhole', speed: 1.02, size: 1.00, boost: 1.15, power: 1.00, unlock: { daily: true } },
   { id: 'haru',     name: 'Haru',     color: '#ff7eb6', body: '#eef1f8', tag: 'The princess of the scrapyard', ability: 'heart', speed: 1.04, size: 1.00, boost: 1.10, power: 1.05, unlock: { haru: true } },
 ];
@@ -205,46 +205,48 @@ const PAINT_REFUNDS = { flames: 150, checker: 150, camo: 200, hazard: 250, neon:
 // info: what it does, short (cards, the select screen); you: the same said to you, for your banner when you use it
 const ABILITIES = {
   // ("next hit" abilities arm the sled: the next bolt it hits carries the effect)
-  wall:    { name: 'Junk Wall',  color: '#ffc94a', cd: 19, dur: 3,   info: 'Seals your core for 3s', you: 'A wall seals your core for 3 seconds' },
-  // static: a lightning bolt (boost: faster, past the usual top speed) that freezes the sled it flies at as it leaves yours
+  wall:    { name: 'Junk Wall',  color: '#ffc94a', cd: 25, dur: 3,   info: 'Seals your core for 3s', you: 'A wall seals your core for 3 seconds' },
+  // (house rule: no power ever acts on a rival's sled. No stuns, slowing, shrinking or shoving: powers help you, your
+  // core or your bolts, and every bolt can be blocked)
+  // static: a lightning bolt, far past the usual top speed (boost)
   // (it flies dead straight, like lightning: at the open side of the goal it was hit toward)
-  static:  { name: 'Lightning Shot', color: '#4cc9f0', cd: 15, stun: 1.2, boost: 1.35, info: 'Next hit is a lightning bolt that freezes its target', you: 'Your next hit is a lightning bolt: it freezes the sled it flies at' },
+  static:  { name: 'Lightning Shot', color: '#4cc9f0', cd: 5, boost: 1.9, info: 'Next hit is a lightning bolt: dead straight, super fast', you: 'Your next hit is a lightning bolt: dead straight and super fast' },
   // turret: guards the gap your sled leaves; every bolt it stops it fires straight back at a rival's goal at top speed
-  turret:  { name: 'Scrap Cannon', color: '#e76f51', cd: 18, dur: 6, w: 80, speed: 560, shot: 1.4, info: 'A cannon guards your core and fires bolts back hard', you: 'For 6s a cannon guards your core and fires bolts back hard' },
+  turret:  { name: 'Scrap Cannon', color: '#e76f51', cd: 30, dur: 6, w: 80, speed: 560, shot: 1.4, info: 'A cannon guards your core and fires bolts back hard', you: 'For 6s a cannon guards your core and fires bolts back hard' },
   // glitch: once the bolt is `lead` seconds (and at most `at`) from its target's goal, it teleports in front of the
   // open side of that goal
-  glitch:  { name: 'Glitch Bolt', color: '#7bd88f', cd: 9, at: 190, lead: 0.3, info: 'Next hit teleports past the sled it flies at', you: 'Your next hit teleports past the sled it flies at' },
-  // wrecker: plows through sleds, and costs 2 lives if it goes in
-  wrecker: { name: 'Wrecking Ball', color: '#c77dff', cd: 11, dur: 5, r: 15, stun: 1, info: 'Next hit plows through sleds: 2 lives if it gets in', you: 'Your next hit plows through sleds: 2 lives if it gets in' },
-  mirror:  { name: 'Mirror Sled', color: '#9ff3ff', cd: 13, dur: 6,  info: 'A hologram sled guards the other half', you: 'For 6s a hologram sled guards the other half of your core' },
-  wormhole: { name: 'Wormhole', color: '#5eead4', cd: 28, dur: 5, warps: 2, info: 'Bolts headed for your core warp out at a rival', you: 'The next 2 bolts headed for your core warp out at a rival' },
-  heart:   { name: 'Heart Shield', color: '#ff8fc8', cd: 27, dur: 6, blocks: 2, info: 'Bounces 2 bolts back at whoever hit them', you: 'The next 2 bolts at your core bounce back at whoever hit them' },
+  glitch:  { name: 'Glitch Bolt', color: '#7bd88f', cd: 7, at: 190, lead: 0.3, info: 'Next hit teleports past the sled it flies at', you: 'Your next hit teleports past the sled it flies at' },
+  // wrecker: a huge iron ball (r), faster (boost), that costs 2 lives if it goes in; a sled that blocks it turns it back into a bolt
+  wrecker: { name: 'Wrecking Ball', color: '#c77dff', cd: 5, dur: 5, r: 18, boost: 1.6, info: 'Next hit is a huge iron ball: 2 lives if it gets in', you: 'Your next hit is a huge iron ball: 2 lives if it gets in' },
+  mirror:  { name: 'Mirror Sled', color: '#9ff3ff', cd: 19, dur: 6,  info: 'A hologram sled guards the other half', you: 'For 6s a hologram sled guards the other half of your core' },
+  wormhole: { name: 'Wormhole', color: '#5eead4', cd: 34, dur: 5, warps: 2, info: 'Bolts headed for your core warp out at a rival', you: 'The next 2 bolts headed for your core warp out at a rival' },
+  heart:   { name: 'Heart Shield', color: '#ff8fc8', cd: 32, dur: 6, blocks: 2, info: 'Bounces 2 bolts back at whoever hit them', you: 'The next 2 bolts at your core bounce back at whoever hit them' },
   // grab: the bolts she catches fire out `shot` times faster (with a push, or all at once when it runs out)
-  grab:    { name: 'Magnet Grab', color: '#ff5d8f', cd: 13, dur: 5, shot: 1.5, info: 'Catch bolts for 5s, then fire them out fast', you: 'Catch bolts for 5s, then push to fire them all out fast' },
-  // fix: repairs `heal` lives and tapes over the goal: the next bolt that comes at it bounces off
-  fix:     { name: 'Duct Tape',  color: '#2dd4bf', cd: 55, heal: 2,  info: 'Repairs 2 lives and tapes over your core for 1 bolt', you: '+2 lives, and tape blocks the next bolt at your core' },
+  grab:    { name: 'Magnet Grab', color: '#ff5d8f', cd: 8, dur: 5, shot: 1.5, info: 'Catch bolts for 5s, then fire them out fast', you: 'Catch bolts for 5s, then push to fire them all out fast' },
+  // fix: tapes over the goal for `dur` seconds: a bolt that comes at it bounces off, and catching one repairs `heal` lives
+  fix:     { name: 'Duct Tape',  color: '#2dd4bf', cd: 36, dur: 5, heal: 1, info: 'Tapes over your core: stop a bolt with it to repair 1 life', you: 'For 5s tape covers your core: the bolt it stops repairs 1 life' },
   // brake: every bolt coming at you in your half hangs for `stop` seconds, then flies back at whoever hit it
   // (at `back` of its speed, never slower than the usual minimum)
-  brake:   { name: 'Rewind', color: '#818cf8', cd: 11, stop: 0.35, back: 1, info: 'Sends every bolt coming at you back at its hitter', you: 'Every bolt coming at you flies back at whoever hit it' },
+  brake:   { name: 'Rewind', color: '#818cf8', cd: 9, stop: 0.35, back: 1, info: 'Sends every bolt coming at you back at its hitter', you: 'Every bolt coming at you flies back at whoever hit it' },
   // curve: flies straight, then once it's `late` from the goal it flies at hooks hard (up to `spin` radians a second)
   // into the side that goal's sled left open as it was hit; it gives up after `dur` seconds
-  curve:   { name: 'Curve Ball', color: '#a3e635', cd: 5, spin: 11, dur: 2, late: 230, clear: 30, whip: 1.45, info: 'Next hit curves around the sled it flies at', you: 'Your next hit curves around the sled it flies at' },
-  gold:    { name: 'Gold Rush',  color: '#ffd700', cd: 13, dur: 6,   info: 'Every hit is Overclocked for 6s', you: 'For 6s every hit you make is Overclocked: faster, and worth 2 lives' },
+  curve:   { name: 'Curve Ball', color: '#a3e635', cd: 3.5, spin: 11, dur: 2, late: 230, clear: 30, whip: 1.45, info: 'Next hit curves around the sled it flies at', you: 'Your next hit curves around the sled it flies at' },
+  gold:    { name: 'Gold Rush',  color: '#ffd700', cd: 12, dur: 6,   info: 'Every hit is Overclocked for 6s', you: 'For 6s every hit you make is Overclocked: faster, and worth 2 lives' },
 };
 // Ranges used to draw the stat bars on the select screen.
 const STAT_RANGES = { speed: [0.8, 1.2], size: [0.85, 1.2], boost: [0.8, 1.5], power: [0.9, 1.25] };
 
 // The color language: one meaning per color, everywhere (DESIGN.md, Colors).
-// Bolts by danger: red-hot costs 2 lives (Overclock, Gold Rush, a Wrecking Ball), ice blue stuns or slows (Lightning
-// Shot, Rewind, frost), violet takes a tricky path (Glitch, Curve). Anything else shows its skin.
-const BOLT_DANGER = { danger: '#ff3b2f', stun: '#4cc9f0', tricky: '#b46cff' };
+// Bolts by danger: red-hot costs 2 lives (Overclock, Gold Rush, a Wrecking Ball), ice blue is electric or held (Lightning
+// Shot, Rewind), violet takes a tricky path (Glitch, Curve). Anything else shows its skin.
+const BOLT_DANGER = { danger: '#ff3b2f', ice: '#4cc9f0', tricky: '#b46cff' };
 function boltKind(b) {
   if (b.fire || b.wreck || b.heavy > 0) return 'danger';
-  if (b.charged || b.volt || b.frozenT > 0 || b.frost > 0 || b.slowT > 0) return 'stun';
+  if (b.charged || b.volt || b.frozenT > 0 || b.frost > 0 || b.slowT > 0) return 'ice';
   if (b.glitch || b.curve) return 'tricky';
   return null;
 }
-// Power cubes by kind: blue protects you, orange hits your rivals, green controls the bolt (shades apart within one).
+// Power cubes by kind: blue helps your sled and core, orange makes a bolt hit harder, green controls the bolt (shades apart within one).
 const POWER_KINDS = { protect: '#3b82f6', attack: '#ff8a1a', control: '#22c55e' };
 
 // info: short line for the legend, and under each cube in the arena; what: the pop-up when a bot gets it.
@@ -252,11 +254,11 @@ const POWER_KINDS = { protect: '#3b82f6', attack: '#ff8a1a', control: '#22c55e' 
 const POWERUPS = {
   grow:   { label: 'Wide Sled',     kind: 'protect', color: '#5aa9ff', icon: 'W', dur: 8, info: 'Your sled gets wider', what: 'Bigger sled for 8s' },
   magnet: { label: 'Magnet',        kind: 'control', color: '#22c55e', icon: 'M', dur: 8, info: 'Catch bolts, PUSH fires them', what: 'Bolts stick to your sled for 8s: PUSH fires them all' },
-  shrink: { label: 'Short Circuit', kind: 'attack',  color: '#ffa53a', icon: 'Z', dur: 6, info: "Rivals' sleds shrink", what: 'Every rival shrinks for 6s' },
+  charge: { label: 'Recharge',      kind: 'protect', color: '#9db8ff', icon: 'R', dur: 0, info: 'Your ability is ready at once', what: 'Ability ready right now' },
   multi:  { label: 'Split Bolt',    kind: 'control', color: '#86efac', icon: '3', dur: 0, info: 'The bolt splits into 3', what: 'The bolt split into 3' },
   shield: { label: 'Force Field',   kind: 'protect', color: '#2f6bff', icon: 'F', dur: 6, info: 'Shields your core for 6s', what: 'Core shielded for 6s' },
   fire:   { label: 'Overclock',     kind: 'attack',  color: '#ff6a1a', icon: 'O', dur: 0, info: 'Bolt speeds up, hits for 2', what: 'This bolt costs 2 lives' },
-  freeze: { label: 'EMP',           kind: 'attack',  color: '#ff8c2a', icon: 'E', dur: 4, info: 'Rivals move slowly', what: 'Every rival slowed for 4s' },
+  turbo:  { label: 'Turbo',         kind: 'protect', color: '#38bdf8', icon: 'T', dur: 8, speed: 1.45, info: 'Your sled moves faster', what: 'Faster sled for 8s' },
 };
 // speed: fraction of paddle speed, error: aim error in px, reaction: seconds between decisions,
 // snap: how sharply the sled eases into its spot (higher: gets there sooner, settles harder),
@@ -419,18 +421,18 @@ const STAGES = [
   // and the rest are still in the code, its trapdoors removed: { theme: 'factory', belts: true, crates: true, hoppers: true, events: ['rush', 'reverse'] })
   { name: 'Clockwork Forest', short: 'Forest',   theme: 'jungle',  home: 'tick', lives: 12, bumpers: 'quad', powerups: ['grow', 'multi', 'shield'], tip: 'Tick\'s home, a wood grown round a giant cuckoo clock. Just four old alarm bells to bounce off.' },
   // (the old Frost Shelf had crystals that froze rivals and a tipping shelf; the crystals were removed: { events: ['tilt'] })
-  { name: 'Summit Rescue',    short: 'Summit',   theme: 'ice',     home: 'patch', lives: 11, ice: true, sky: ['frost'], events: [], powerups: ['freeze', 'shield', 'multi'], tip: 'Patch\'s home, a rescue station on a peak. Sleds slide! The middle breaks: bolts that fall in are gone.' },
+  { name: 'Summit Rescue',    short: 'Summit',   theme: 'ice',     home: 'patch', lives: 11, ice: true, sky: ['frost'], events: [], powerups: ['turbo', 'shield', 'multi'], tip: 'Patch\'s home, a rescue station on a peak. Sleds slide! The middle breaks: bolts that fall in are gone.' },
   { name: 'Bomb Foundry',     short: 'Foundry',  theme: 'lava',    home: 'boomer', lives: 14, sky: ['eruption'], events: [], powerups: ['fire', 'multi', 'grow'], tip: 'Boomer\'s home, a foundry in a volcano. A corner erupts now and then, shooting out a burst of bolts!' },
   // (the old stage 5 boss, still in the code: { name: 'The Compactor', theme: 'crusher', lives: 16, boss: 'compactor', tip: 'Hit him when a leg lifts!' })
-  { name: 'Rustbeard\'s Cove', short: 'BOSS',     theme: 'pirate',  lives: 16, boss: 'captain', track: true, powerups: ['magnet', 'multi', 'fire'],
-    tip: 'Just you and him! Only the wall his ship docks at is open, and he opens fire every time he changes course!' },
+  { name: 'Rustbeard\'s Cove', short: 'BOSS',     theme: 'pirate',  lives: 16, boss: 'captain', docked: true, powerups: ['magnet', 'multi', 'fire', 'charge'],
+    tip: 'Just you and him! His ship is docked on the top wall, and the cannons on his corner pillars fire at the marked spot on your core. Hit a cannon\'s pillar 3 times to knock it out!' },
   // (the old stage 6, still in the code: { name: 'Thunderhead', theme: 'storm', lives: 12, storm: true, events: ['twister'] }; its lightning rods were removed)
-  { name: 'Thunder Works',    short: 'Thunder',  theme: 'storm',   home: 'volt', lives: 13, towers: 'thrusters', storm: true, thunder: true, powerups: ['shrink', 'freeze', 'multi', 'shield'],
+  { name: 'Thunder Works',    short: 'Thunder',  theme: 'storm',   home: 'volt', lives: 13, towers: 'thrusters', storm: true, thunder: true, powerups: ['charge', 'turbo', 'multi', 'shield'],
     tip: 'Volt\'s home, a power station in a storm. When lightning hits a thruster, the whole dock lurches toward it!' },
   // (an orbital station's deck out in deep space; its old pink-sky look is the 'magnet' theme, still in the code)
   { name: 'Eclipse Temple',   short: 'Eclipse',  theme: 'space',   home: 'nova', lives: 12, sky: ['well'], events: ['surge'], powerups: ['magnet', 'shield', 'multi', 'grow'], tip: 'Nova\'s home, a temple among the stars. A roaming black hole eats bolts, then goes SUPERNOVA!' },
   // (the old stage 8, still in the code: { name: 'Rotor Deck', theme: 'plant', lives: 13, events: ['sweeper'] }; its vents were removed)
-  { name: 'Scrap Dig',        short: 'Dig',      theme: 'egypt',   home: 'rusty', lives: 13, sky: ['pyramid', 'sands'], events: [], powerups: ['grow', 'shield', 'fire', 'magnet', 'shrink'],
+  { name: 'Scrap Dig',        short: 'Dig',      theme: 'egypt',   home: 'rusty', lives: 13, sky: ['pyramid', 'sands'], events: [], powerups: ['grow', 'shield', 'fire', 'magnet', 'charge'],
     tip: 'Rusty\'s home, a dig in the desert. A buried machine rises out of the floor! Watch for quicksand and sandstorms.' },
   // (the old stage 9, still in the code: { name: 'Lights Out', theme: 'night', lives: 13, bumpers: 'cross', blackout: true, sky: ['gates'], events: ['blackout'] })
   // (the neon arena, inside Pixel's arcade machine: its lights shift color and cut out, see SkyNeon; warp gates come and go)
@@ -463,18 +465,16 @@ const THRUSTERS = { first: [9, 13], every: [13, 19], sputter: 1.6, dead: [3.5, 5
 // first/every: seconds before the first strike and between strikes (they replace THRUSTERS'). The rest is THRUSTERS'.
 const THUNDER = { warn: 1.3, sag: 1.05, spinSag: 1.5, first: [7, 9], every: [9, 13], look: 0.17, r: 110 };
 
-// Testing only (TEST MENU, or U on the title): Rustbeard redesigned. Docked on the top wall (he no longer sails from
-// wall to wall), the side walls plain wall, a cannon on each of his corner pillars firing new bolts at your goal
-// (BOSSES.captain.guns). Solo; a second player (or a bot partner) can share your wall.
-const BOSS_TEST_STAGE = () => ({ ...STAGES.find(s => s.boss === 'captain'), name: 'Boss Test: Rustbeard', short: 'Boss test', track: false, docked: true, label: 'BOSS TEST',
-  tip: 'Just you and him! His ship stays docked on the top wall, and the cannons on his corner pillars take turns firing bolts at the marked spot on your core. Block them!' });
+// Testing only (TEST MENU, or U on the title): the cup's Rustbeard fight on its own, no cup needed; a second player (or
+// a bot partner) can share your wall.
+const BOSS_TEST_STAGE = () => ({ ...STAGES.find(s => s.boss === 'captain'), label: 'BOSS TEST' });
 
 // The cup's bonus stage, right after Rustbeard's Cove when you cracked open his treasure chest (BOSSES.captain.chest)
 // and beat him: a duel against Nugget, the Vault Keeper (KEEPER below). No cup points either way; beat him to unlock
 // him (rival). (The old version, a solo run against the clock on a tilting floor sinking bolts in the corner holes, is
 // still in the code behind stage.solo, with VAULT.)
 const VAULT_STAGE = { name: 'The Gold Vault', short: 'Vault', theme: 'gold', home: 'nugget', lives: 10, keeper: true, rival: 'nugget', secret: true,
-  events: [], sky: [], powerups: ['grow', 'multi', 'shield', 'freeze'],
+  events: [], sky: [], powerups: ['grow', 'multi', 'shield', 'turbo'],
   tip: 'Rustbeard\'s hidden treasure cave, and Nugget has built his secret lab in it! Hit him while the gate\'s portcullis is up, dodge the coin avalanches, and hit the wheel of fortune for a lucky spin.' };
 // The Gold Vault, v3 (Rustbeard's hidden treasure cave): a duel against Nugget, the Vault Keeper, on the top wall (the side walls sealed). He fights like a
 // boss: hp (per difficulty) instead of lives, shown in a bar along the top; at half (rage) he gets meaner (his AI
@@ -488,7 +488,7 @@ const VAULT_STAGE = { name: 'The Gold Vault', short: 'Vault', theme: 'gold', hom
 const KEEPER = { hp: [16, 20, 24], rage: 0.5, cd: 0.6,
   door: { first: 8, every: [11, 9, 7.5], warn: 1.4, shut: [3.5, 4.5, 5.5] },
   avalanche: { first: 14, every: [16, 13, 11], warn: 1.6, dur: 7, r: 105, drag: 1.6, jitter: 160 },
-  jackpot: { r: 34, spin: 1.3, cool: 4, prizes: ['bolts', 'freeze', 'coins', 'bust'], bolts: 2, freeze: 2.5, coins: 15 } };
+  jackpot: { r: 34, spin: 1.3, cool: 4, prizes: ['bolts', 'ice', 'coins', 'bust'], bolts: 2, ice: 5, coins: 15 } };
 // The vault run. Each corner pillar has a hole facing the middle (mouth: half-angle in radians) and a sign
 // counting the bolts it still needs (start: per corner, top-left, top-right, bottom-left, bottom-right).
 // A hole that reaches 0 is cleared: +bonus seconds, and after refill seconds it reopens needing one more
@@ -546,7 +546,7 @@ const BOSSES = {
     // the bolts in his hold ride (on his deck)
     giant: { pilot: 3.1, deck: [1, 1], lift: 10, hold: 30 },
     show: { cine: 5.6, rise: 1.7, phase: 1.5, ko: 1.9 }, // (his entrance, and slow motion as he goes FULL SAIL and as he sinks; rise: when his part of it starts, as EPIC's)
-    words: { goal: 'Sink his ship before he sinks you!', coop: 'Sink his ship together!', guard: 'His ship guards the other three walls',
+    words: { goal: 'Sink his ship before he sinks you!', coop: 'Sink his ship together!', guard: 'The side walls are sealed: just you and him',
       broken: 'is sunk!', board: ['His ship', 'Sunk!', 'Still afloat'] },
     hold: 3, holdWait: 7, broadside: { warn: 1.1, gap: 0.3, recoil: 1.8 },
     cannon: { first: 4, every: [5, 4.5, 4], warn: 1.1, fast: 0.75, speed: 1.35 },
@@ -556,17 +556,18 @@ const BOSSES = {
     // coopHp: his health x this in co-op (two players on the bottom wall)
     course: { every: [16, 14, 12], hits: 4, fast: 0.8 }, volley: { n: [3, 3, 4], warn: 1, gap: 0.14, speed: 0.7 },
     // kegs (phase 2): every `every` seconds he lobs n powder kegs onto the players' half. Each flies `fly` seconds,
-    // burns `fuse` seconds, then blows: bolts within r are flung out at `kick` (or faster), a sled in it is stunned
-    kegs: { every: [11, 9.5, 8], n: [1, 2, 2], fly: 0.9, fuse: 2.8, r: 120, kick: 520, stun: 0.7 },
+    // burns `fuse` seconds, then blows: bolts within r are flung out at `kick` (or faster)
+    kegs: { every: [11, 9.5, 8], n: [1, 2, 2], fly: 0.9, fuse: 2.8, r: 120, kick: 520 },
     // chest (the way into the Gold Vault): as he goes FULL SAIL his treasure chest tumbles off his ship onto the field
     // (flies `fly` seconds). Hit it `hits` times with your own bolts within `life` seconds (it sinks after that) and it
     // bursts open: his treasure map. Beat him as well and the Gold Vault bonus stage comes next in the cup. r: its size.
     chest: { fly: 1.1, life: [18, 16, 14], hits: 3, r: 40 },
-    // guns (the redesign on test, BOSS_TEST_STAGE): a cannon on each of his corner pillars fires new bolts at your
+    // guns (docked, his stage): a cannon on each of his corner pillars fires new bolts at your
     // goal. first: seconds before the first; every: reload per cannon (x fast in phase 2; the two take turns);
     // warn: aiming time (the warning line and marker on your goal); speed: the bolt's (x his shot speed); over: how many
-    // bolts past the field's usual cap they may fire
-    guns: { first: 4, every: [7, 6, 5], warn: [1.2, 1.0, 0.85], fast: 0.8, speed: 0.85, over: 2 },
+    // bolts past the field's usual cap they may fire. `hits` bolts of yours against a cannon's pillar knock it out for
+    // `out` seconds. Phase 2: CROSSFIRE, both aim at once, at two different spots, the second firing `cross` seconds after
+    guns: { first: 4, every: [7, 6, 5], warn: [1.2, 1.0, 0.85], fast: 0.8, speed: 0.85, over: 2, hits: 3, out: [12, 10, 9], cross: 0.45 },
     corner: 1.0, coopHp: 2.2, sail: { speed: 1.1, corner: 0.8 }, balls: [2, 3], maxBalls: 8, phaseAt: [0.5], phaseNames: ['', 'PHASE 2: FULL SAIL'], seq: [[], []] },
 };
 // Boss attacks. warn: seconds of warning (its name pops up, plus aim lines / target marks) before it happens.
@@ -591,16 +592,16 @@ const BOSS_MOVES = {
   clap:    { name: 'ROYAL CLAP', warn: 1.3, hold: 1.4 },
   // beam (King, phases 2-3): his crown's jewel fires a laser that sweeps across the field (sweep: radians, over dur
   //   seconds; the whole fan is marked during the warning). Bolts it touches are knocked along with it and become his
-  //   (speed at least `kick`); your sled caught in it is stunned for `stun` seconds.
-  beam:    { name: 'CROWN BEAM', warn: 1.5, dur: 1.7, sweep: 1.7, kick: 430, stun: 0.8, w: 10 },
+  //   (speed at least `kick`).
+  beam:    { name: 'CROWN BEAM', warn: 1.5, dur: 1.7, sweep: 1.7, kick: 430, w: 10 },
   // The Gauntlet King's hands (v4). Each leaves its post in front of his hoard while it's out: that's the gap to score.
   // smash: a hand rears up (warn seconds, a shadow growing on the floor where it'll land), flies there (fly), slams
-  //   down (a shockwave flinging bolts within r out at kick or faster; a sled in it is stunned for stun), lies there
+  //   down (a shockwave flinging bolts within r out at kick or faster), lies there
   //   as a solid block for `down` seconds, then flies back (back). double: both hands at once, at two spots.
   // hurl: a hand reaches for a loose bolt (warn: the bolt is marked), snatches it (fly), winds up for `hold` seconds,
   //   then throws it at your goal at `speed` x his shot speed, and flies back.
-  smash:   { name: 'GAUNTLET SMASH', warn: 1.1, fly: 0.35, down: 0.9, back: 0.55, r: 150, kick: 460, stun: 0.7, hand: 44 },
-  double:  { name: 'DOUBLE SMASH', warn: 1.3, fly: 0.35, down: 1.1, back: 0.6, r: 150, kick: 480, stun: 0.7, hand: 44 },
+  smash:   { name: 'GAUNTLET SMASH', warn: 1.1, fly: 0.35, down: 0.9, back: 0.55, r: 150, kick: 460, hand: 44 },
+  double:  { name: 'DOUBLE SMASH', warn: 1.3, fly: 0.35, down: 1.1, back: 0.6, r: 150, kick: 480, hand: 44 },
   hurl:    { name: 'GRAB & HURL', warn: 0.8, fly: 0.45, hold: 0.55, back: 0.5, speed: 1.45 },
 };
 // The final boss's show (a stage with epic: true): a cinematic entrance before the countdown (cine seconds; the

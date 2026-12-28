@@ -2149,7 +2149,7 @@ const UI = {
           ctx.fillText(`Core hit: -${VAULT.penalty}s`, x + 22, y + L.lives);
         } else this.drawLives(ctx, match, p, x, y, L);
         let ex = x + 22;
-        for (const key of ['magnet', 'grow', 'shrink', 'shield', 'freeze']) {
+        for (const key of ['magnet', 'grow', 'turbo', 'shield']) {
           if (p[key] > 0) {
             const def = POWERUPS[key];
             ctx.fillStyle = '#1c2133';
@@ -2382,7 +2382,7 @@ const UI = {
     }
     // power-ups it has running
     let ex = x + 16;
-    for (const key of ['magnet', 'grow', 'shrink', 'shield', 'freeze']) {
+    for (const key of ['magnet', 'grow', 'turbo', 'shield']) {
       if (!(p[key] > 0)) continue;
       ctx.fillStyle = '#1c2133';
       roundRect(ctx, ex, y + 74, 44, 15, 5); ctx.fill();

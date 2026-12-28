@@ -167,7 +167,7 @@ class Boss {
     l.lift = 0;
   }
 
-  // A hand slams down at its target: a shockwave flings the bolts round it out, and a sled caught in it is stunned.
+  // A hand slams down at its target: a shockwave flings the bolts round it out (it never touches your sled).
   slamHand(l, md) {
     const m = this.m, cx = l.rx, cy = l.ry;
     m.rings.push({ x: cx, y: cy, r: 20, max: md.r * 1.3, color: '#ffd700' });
@@ -180,12 +180,6 @@ class Boss {
       if (dist > md.r || dist < 1) continue;
       const sp = Math.min(m.speedCap(), Math.max(Math.hypot(b.vx, b.vy), md.kick));
       b.curve = null; b.vx = dx / dist * sp; b.vy = dy / dist * sp;
-    }
-    for (const p of this.targets()) { // a sled within reach of the shockwave is stunned
-      const [px, py] = toWorld(p.i, p.u, CFG.paddleInset);
-      if (Math.hypot(px - cx, py - cy) > md.r + 40) continue;
-      p.stun = Math.max(p.stun, md.stun);
-      m.text(px, py - 46, 'STUNNED!', '#ffd700', 1, 24);
     }
   }
 
@@ -312,7 +306,7 @@ class Boss {
     else if (key === 'charge') { mv.from = this.x; mv.dir = this.x > ARENA.CX ? -1 : 1; }
     else if (key === 'beam') { // from one side of the field to the other (either way round)
       const s = Math.random() < 0.5 ? -1 : 1;
-      Object.assign(mv, { a0: Math.PI / 2 - s * md.sweep / 2, a1: Math.PI / 2 + s * md.sweep / 2, a: null, scorch: [], hit: new Set() });
+      Object.assign(mv, { a0: Math.PI / 2 - s * md.sweep / 2, a1: Math.PI / 2 + s * md.sweep / 2, a: null, scorch: [] });
     } else if (key === 'smash' || key === 'double' || key === 'hurl') { // (the King's hands: see sendHand)
       const free = this.legs.filter(l => !l.reach);
       const loose = m.balls.filter(b => b.scoring === -1 && !b.held && !b.grab && b.y > this.front + 70 && b.y < ARENA.B - 60);
@@ -325,7 +319,7 @@ class Boss {
         const smd = key === 'hurl' ? BOSS_MOVES.smash : md; // (nothing to grab: a smash instead)
         const spots = key === 'double' ? [-1, 1].map(s => this.smashSpot(s)) : [this.smashSpot(0)];
         free.slice(0, spots.length).forEach((l, k) => this.sendHand(l, 'smash', smd, ...spots[key === 'double' ? (l.k ? 1 : 0) : k]));
-        m.tip('smash', spots[0][0], spots[0][1], 30, 'GAUNTLET SMASH', 'A hand slams down where its shadow is: bolts fly and sleds get stunned. While it\'s out, his hoard is open!', '#ffd700');
+        m.tip('smash', spots[0][0], spots[0][1], 30, 'GAUNTLET SMASH', 'A hand slams down where its shadow is: bolts fly. While it\'s out, his hoard is open!', '#ffd700');
       }
     }
     this.move = mv;
@@ -447,20 +441,6 @@ class Boss {
           Object.assign(b, { owner: -1, fire: false, curve: null, beamT: m.time + 0.35 });
           m.burst(b.x, b.y, '#ff2d55', 12, 220);
           Sound.wall(sp);
-        }
-        for (const p of this.targets()) { // a sled caught in it is stunned
-          if (mv.hit.has(p.i)) continue;
-          const half = this.m.paddleLen(p) / 2, ends = [-half, half].map(o => toWorld(p.i, p.u + o, CFG.paddleInset));
-          const offs = ends.map(([x, y]) => (x - ox) * -s + (y - oy) * c), al = ends.map(([x, y]) => (x - ox) * c + (y - oy) * s);
-          if ((Math.sign(offs[0]) !== Math.sign(offs[1]) || Math.min(...offs.map(Math.abs)) < md.w + 8) && Math.max(...al) > 0 && Math.min(...al) < L + 40) {
-            mv.hit.add(p.i);
-            p.stun = Math.max(p.stun, md.stun);
-            const [qx, qy] = toWorld(p.i, p.u, CFG.paddleInset);
-            m.burst(qx, qy, '#ff2d55', 24, 260);
-            m.text(qx, qy - 46, 'ZAPPED!', '#ff2d55', 1, 24);
-            m.shake = Math.max(m.shake, 8);
-            Sound.fx('zap');
-          }
         }
         const ex = ox + c * L, ey = oy + s * L, last = mv.scorch[mv.scorch.length - 1];
         if (!last || Math.hypot(ex - last[0], ey - last[1]) > 26) mv.scorch.push([ex, ey]);
@@ -1130,25 +1110,24 @@ class CaptainBoss {
     this.p = {
       i: 2, boss: true, char: { ...def.pilot, ability: null }, human: false, ctrl: null, team: 1, alive: true, lives: 1, maxLives: 1,
       place: 0, kos: 0, dmg: 0, score: 0, vel: 0, u: ARENA.S / 2, target: ARENA.S / 2, think: 0,
-      grow: 0, growN: 0, shrink: 0, stun: 0, shield: 0, freeze: 0, magnet: 0, hitFlash: 0, lifeFlash: 0,
+      grow: 0, growN: 0, stun: 0, shield: 0, turbo: 0, magnet: 0, hitFlash: 0, lifeFlash: 0,
       boostT: 0, boostCd: 0, pushT: 0, pushCd: Infinity, pushId: 0, urgency: 9, goldT: 0,
       lookAt: null, lookX: ARENA.CX, lookY: ARENA.CY,
       ability: { name: '', color: def.color, cd: 1 }, abilityCd: Infinity, armed: false, // (no ability: never used)
       stats: { hits: 0, smashes: 0, goals: 0, abilities: 0, powerups: 0, alive: 0 },
     };
-    // Rustbeard's Cove is a 1v1 (2v1 in co-op) arena: his ship sails a U-shaped track along the left, top and right
+    // (The old fight, stage.track, not used by the cup any more: a 1v1 (2v1 in co-op) arena where his ship sails a U-shaped track along the left, top and right
     // walls, rounding the corner barrels to switch walls (see steer, tickCourse). Only the wall he's docked at is an
-    // open goal; the other two are sealed. p.i: the wall he's on.
+    // open goal; the other two are sealed. p.i: the wall he's on.)
     this.track = m.stage && m.stage.track ? [1, 2, 3] : null;
-    // The redesign on test (BOSS_TEST_STAGE, docked): he stays on the top wall (no changing course), the side walls
-    // are plain wall, and a cannon on each of his two corner pillars fires new bolts at your goal, taking turns (see
-    // tickGuns); they take over from his bow cannon.
+    // Rustbeard's Cove (stage.docked): he stays on the top wall, the side walls are plain wall, and a cannon on each of
+    // his two corner pillars fires new bolts at your goal (see tickGuns); they take over from his bow cannon.
     this.docked = !!(m.stage && m.stage.docked);
     this.solo = !!this.track || this.docked; // (one on one: or two on one in co-op)
     const gd = def.guns;
     this.guns = this.docked && gd ? [-1, 1].map((side, k) => { // (on the top corner pillars: m.pillars isn't built yet)
       const x = ARENA.CX + side * ARENA.S / 2, y = ARENA.CY - ARENA.S / 2;
-      return { x, y, side, t: gd.first + k * gd.every[m.difficulty] / 2, aim: null, yaw: Math.atan2(ARENA.CY - y, ARENA.CX - x), kick: 0 };
+      return { x, y, side, t: gd.first + k * gd.every[m.difficulty] / 2, aim: null, out: 0, yaw: Math.atan2(ARENA.CY - y, ARENA.CX - x), kick: 0 }; // out: seconds it's still knocked out
     }) : [];
     this.shots = []; // the pillar cannons' shots in flight: { x, y, vx, vy, t }
     this.transit = null; // rounding a corner: { from, to, t, dur }
@@ -1208,6 +1187,9 @@ class CaptainBoss {
     const left = this.p.u - A.len / 2 - lo, right = hi - (this.p.u + A.len / 2);
     return toWorld(w, left > right ? lo + left / 2 : hi - right / 2, 0);
   }
+
+  // An explainer tag about one of his tricks, one at a time: while another's up it waits for the trick's next turn.
+  tip(...a) { if (!this.m.tips.length) this.m.tip(...a); }
 
   // Where a text about him goes: d past his bumper (x: a bolt's x to line it up with, on the top wall).
   textAt(x, y, d) {
@@ -1356,6 +1338,7 @@ class CaptainBoss {
     course: ['Hard to port!', 'Come about, lads!', 'Catch me if ye can!'],
     kegs: ['Powder kegs away!', 'Mind the fuse! Har har!'],
     phase: ['ALL HANDS ON DECK!'],
+    gun: ['Me cannon!', 'Fix that gun, lads!', 'Ye\'ll pay for that!'],
     low: ['She\'s takin\' on water!', 'I\'ll not go down alone!'],
     chest: ['ME TREASURE!', 'Hands off me map!'],
   };
@@ -1370,7 +1353,7 @@ class CaptainBoss {
   // ---------- powder kegs (phase 2) ----------
 
   // Under FULL SAIL he lobs powder kegs onto the deck now and then. Each lands where its shadow shows, its fuse burns
-  // down and it blows: every bolt in the blast is flung away, and a sled caught in it is stunned for a moment. A bolt
+  // down and it blows: every bolt in the blast is flung away. A bolt
   // that hits a keg sets it off early, so you can clear one before it matters (or blast bolts his way).
   tickKegs(dt) {
     const m = this.m, kd = this.def.kegs, p = this.p;
@@ -1398,7 +1381,7 @@ class CaptainBoss {
     m.text(...this.textAt(null, null, 60), 'POWDER KEGS!', '#ffffff', 1.4, 28);
     this.say('kegs', true);
     Sound.power(0.6);
-    m.tip('kegs', ARENA.CX, ARENA.CY + 60, 30, 'POWDER KEGS', 'They blow when the fuse runs out: bolts fly and a sled in the blast is stunned. Hit one with a bolt to set it off early!', '#ff9f43');
+    this.tip('kegs', ARENA.CX, ARENA.CY + 60, 30, 'POWDER KEGS', 'They blow when the fuse runs out: every bolt near them flies. Hit one with a bolt to set it off early!', '#ff9f43');
   }
 
   blowKeg(g) {
@@ -1416,13 +1399,6 @@ class CaptainBoss {
       const sp = Math.min(m.speedCap(), Math.max(Math.hypot(b.vx, b.vy), kd.kick));
       b.vx = dx / dist * sp; b.vy = dy / dist * sp;
       b.curve = null; b.spin = 0;
-    }
-    for (const q of m.alivePlayers()) { // a sled caught in it is rattled
-      const [sx, sy] = toWorld(q.i, q.u, CFG.paddleInset);
-      if (Math.hypot(sx - g.x, sy - g.y) > kd.r + 20 || q.shield > 0) continue;
-      q.stun = Math.max(q.stun, kd.stun);
-      q.ouch = 0.8;
-      m.text(sx, sy - 40 * SIDES[q.i].ny, 'STUNNED!', '#ff9f43', 1, 22);
     }
     for (const o of this.kegs) if (o.landed && Math.hypot(o.x - g.x, o.y - g.y) < kd.r) o.t = Math.max(o.t, kd.fly + kd.fuse - 0.12); // (it sets off its neighbours)
   }
@@ -1451,7 +1427,7 @@ class CaptainBoss {
     if (!this.broad && !this.transit && this.dest == null && !this.volley && this.hold.length && (this.hold.length >= d.hold || !free || m.time - this.hold[0].t > d.holdWait)) this.startBroadside();
     if (this.broad) this.tickBroadside(dt);
     if (!this.guns.length) this.tickCannon(dt); // (docked, the pillar cannons do its job)
-    this.move =this.broad ? { def: { name: 'BROADSIDE' } } : this.cannon.aim ? { def: { name: 'CANNON' } } : this.volley ? { def: { name: 'VOLLEY' } }
+    this.move = this.broad ? { def: { name: 'BROADSIDE' } } : this.guns.some(g => g.aim) ? { def: { name: 'PILLAR CANNON' } } : this.cannon.aim ? { def: { name: 'CANNON' } } : this.volley ? { def: { name: 'VOLLEY' } }
       : this.dest != null ? { def: { name: 'CHANGING COURSE' } } : null;
   }
 
@@ -1459,6 +1435,9 @@ class CaptainBoss {
   status() {
     if (this.broad) return 'BROADSIDE! Bolts incoming';
     if (this.cannon.aim) return 'His cannon is aiming!';
+    const aiming = this.guns.filter(g => g.aim).length;
+    if (aiming) return aiming > 1 ? 'CROSSFIRE! Two bolts coming' : 'A cannon is aiming at your core!';
+    if (this.guns.length && this.guns.every(g => g.out > 0)) return 'Both cannons are out!';
     if (this.volley) return 'VOLLEY! Bolts incoming';
     if (this.dest != null) return `Changing course: ${['', 'left', 'top', 'right'][this.dest]} wall`;
     return `Hold: ${this.hold.length} / ${this.def.hold} bolts`;
@@ -1486,7 +1465,7 @@ class CaptainBoss {
     m.text(...this.textAt(b.x, b.y, 34), `GULP! ${this.hold.length}/${d.hold}`, d.color, 0.9, 22);
     this.p.joy = Math.max(this.p.joy || 0, 0.9); // (a gloating cackle: his face, Render3D.captainFace)
     Sound.power(0.5);
-    m.tip('hold', ...this.textAt(null, null, 40), 30, 'HIS HOLD', `Bolts that hit his sled are swallowed. ${d.hold} and he fires them all back!`, d.color);
+    this.tip('hold', ...this.textAt(null, null, 40), 30, 'HIS HOLD', `Bolts that hit his sled are swallowed. ${d.hold} and he fires them all back!`, d.color);
   }
 
   startBroadside() {
@@ -1566,22 +1545,24 @@ class CaptainBoss {
     Sound.smash();
   }
 
-  // ---------- the pillar cannons (the redesign on test) ----------
+  // ---------- the pillar cannons ----------
 
   // Each cannon in turn: picks a spot on a goal of yours, aims at it (a red warning line from the pillar to a marker
   // on your goal), then fires a new bolt of his at it. The two take turns, one aiming at a time, and wait while the
-  // field is full.
+  // field is full. Under FULL SAIL they aim together (crossfire): one spot on each half of your goal, one shot just
+  // after the other, so you can reach both. A knocked-out cannon (gunHit) smokes and sits it out.
   tickGuns(dt) {
     const m = this.m, gd = this.def.guns;
     if (this.hp <= 0) { for (const g of this.guns) g.aim = null; return; }
     for (const g of this.guns) {
       g.kick = Math.max(0, g.kick - dt * 3);
+      if (g.out > 0) { if ((g.out -= dt) <= 0) { g.out = 0; g.t = Math.max(g.t, 1); m.burst(g.x, g.y, '#ffcf4a', 14, 180); Sound.wall(300); } continue; } // (mended)
       if (g.aim) {
         if (!m.players[g.aim.i].alive) { g.aim = null; g.t = 0.5; continue; }
         g.aim.t += dt;
         const [tx, ty] = toWorld(g.aim.i, g.aim.u, 0);
         g.yaw = Math.atan2(ty - g.y, tx - g.x);
-        if (g.aim.t >= gd.warn[m.difficulty]) this.fireGun(g, tx, ty);
+        if (g.aim.t >= gd.warn[m.difficulty] + (g.aim.late || 0)) this.fireGun(g, tx, ty);
         continue;
       }
       if ((g.t -= dt) > 0 || this.p.stun > 0) continue;
@@ -1590,9 +1571,46 @@ class CaptainBoss {
       if (!alive.length) continue;
       if (m.fieldCount() >= m.boltCap(this.def.maxBalls) + gd.over) { g.t = 0.6; continue; } // (field full: try again shortly)
       g.aim = { t: 0, ...this.goalSpot(pick(alive).i) };
+      const other = this.guns.find(o => o !== g && !(o.out > 0));
+      if (this.phase > 1 && other) { // crossfire: each at the half of your goal across from it, but never too far apart to reach
+        const mid = ARENA.S / 2, off = rand(60, 105);
+        const at = g.aim.i;
+        g.aim = { t: 0, i: at, u: mid - g.side * off };
+        other.aim = { t: 0, i: at, u: mid - other.side * off, late: gd.cross };
+        m.text(ARENA.CX, ARENA.T + 250, 'CROSSFIRE!', '#ff5d73', gd.warn[m.difficulty] + 0.3, 30);
+        this.tip('cross', ARENA.CX, ARENA.CY - 20, 30, 'CROSSFIRE', 'Both cannons fire, one just after the other. Knock one out and he can\'t!', '#ff3355');
+      }
       Sound.power(0.4);
-      m.tip('guns', g.x + (ARENA.CX - g.x) * 0.45, ARENA.T + 260, 30, 'PILLAR CANNONS', 'They take turns firing bolts at the marked spot on your core. Block them!', '#ff3355');
+      this.tip('guns', g.x + (ARENA.CX - g.x) * 0.45, ARENA.T + 260, 30, 'PILLAR CANNONS', 'They fire bolts at the marked spot on your core. Hit a cannon\'s pillar 3 times to knock it out!', '#ff3355');
     }
+  }
+  // A player's bolt hit pillar pl (Match.hitPillars): the cannon on it is knocked out for a while.
+  gunHit(pl, b) {
+    const m = this.m, g = this.guns.find(o => Math.hypot(o.x - pl.x, o.y - pl.y) < 60);
+    if (!g || g.out > 0 || b.owner < 0 || this.hp <= 0 || m.countdown > 0) return;
+    if (m.time - (g.hitAt || -9) < 0.4) return; // (a bolt rattling in the corner counts once)
+    g.hitAt = m.time;
+    g.hits = (g.hits || 0) + 1;
+    const need = this.def.guns.hits;
+    if (g.hits < need) {
+      m.text(g.x - g.side * 110, g.y + 90, `CANNON ${g.hits}/${need}`, '#ffe066', 1, 22);
+      m.burst(b.x, b.y, '#ffcf4a', 10, 200);
+      g.kick = Math.max(g.kick, 0.5); // (it rocks)
+      Sound.paddle(500);
+      return;
+    }
+    g.hits = 0;
+    g.out = this.def.guns.out[m.difficulty];
+    g.aim = null;
+    g.t = 0;
+    const ix = g.x - g.side * 70, iy = g.y + 90;
+    m.burst(b.x, b.y, '#ffcf4a', 26, 320);
+    m.burst(g.x, g.y, '#6b7080', 18, 160); // (smoke)
+    m.rings.push({ x: g.x, y: g.y, r: 14, max: 130, color: '#ffcf4a' });
+    m.text(ix - g.side * 40, iy, 'CANNON OUT!', '#ffe066', 1.4, 26);
+    m.shake = Math.max(m.shake, 7);
+    Sound.smash();
+    this.say('gun');
   }
   // A new bolt of his out of gun g's muzzle, at tx, ty on your goal line.
   fireGun(g, tx, ty) {
@@ -1684,7 +1702,7 @@ class CaptainBoss {
 
   // ---------- his treasure chest (the way into the Gold Vault) ----------
 
-  // Going FULL SAIL, his treasure chest tumbles off the deck onto the field (once a fight, on his U-track, solo).
+  // Going FULL SAIL, his treasure chest tumbles off the deck onto the field (once a fight, solo).
   dropChest() {
     const m = this.m, cd = this.def.chest, [x0, y0] = this.nose();
     const tx = ARENA.CX + rand(-140, 140), ty = ARENA.CY + rand(-30, 60);
@@ -1702,6 +1720,7 @@ class CaptainBoss {
         m.burst(c.x, c.y, '#c9a070', 14, 160);
         m.shake = Math.max(m.shake, 5);
         Sound.wall();
+        m.tips.length = 0; // (the one that matters most right now)
         m.tip('chest', c.x, c.y - 60, 30, 'TREASURE CHEST', `Hit it ${cd.hits} times before it sinks to grab his treasure map: a secret bonus stage!`, '#ffd700');
       }
       return;
@@ -1734,9 +1753,10 @@ class CaptainBoss {
   nextPhase(ph) {
     const m = this.m, d = this.def;
     this.phase = ph;
-    if (ph === 2 && d.chest && this.track && !m.teams && !this.chest && !m.treasure) this.chestDue = d.show.phase * EPIC.slow; // (once he's done raging)
+    if (ph === 2 && d.chest && this.solo && !m.teams && !this.chest && !m.treasure) this.chestDue = d.show.phase * EPIC.slow; // (once he's done raging)
     m.tips.length = 0; // (nothing in the way of his big moment)
-    this.kegT = 2.5;
+    this.kegT = 6; // (his chest first, then the crossfire, then the kegs: one new thing at a time)
+    this.guns.forEach(g => { g.aim = null; g.t = Math.max(g.t, 3.2); });
     this.say('phase', true);
     this.p.char.speed *= d.sail.speed;
     const [fx, fy] = this.spot(CFG.paddleInset + 40);
