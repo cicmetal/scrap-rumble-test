@@ -2240,6 +2240,7 @@ const UI = {
     } else if (match.keeper) this.drawKeeperBar(ctx, match);
     // (everyone's lives, meters and power-ups are on the screens over their pillars, see Render3D.paintDisplay)
     if (!Render3D.displays.length) this.drawCalloutFeed(ctx, match);
+    this.drawNoticeFeed(ctx, match);
     if (Input.touch) this.drawPads(ctx, match);
     this.button(ctx, W + SCREEN.ex - 60, 104, 48, 34, 'II', () => game.pause(), { color: '#2a3166', size: 18 });
     this.muteButton(ctx, W + SCREEN.ex - 86, 121, 17); // (beside the pause button: lower down, the touch steering zones would take the tap)
@@ -2323,6 +2324,39 @@ const UI = {
       lines.forEach((l, k) => ctx.fillText(l, x0 + 46, y + 32 + k * 16));
       ctx.restore();
       y += h + 8;
+    }
+  },
+
+  // The match's news (Match.notices) and hazard explainers (Match.tips) as small cards in the screen's right margin, so
+  // nothing's written over the field: a colour bar, the news in bold, and for an explainer what it does, wrapped.
+  drawNoticeFeed(ctx, match) {
+    const w = Math.max(222, Math.min(290, SCREEN.ex + 214)), x = W + SCREEN.ex - w - 8, top = Input.touch ? 246 : 152, floor = Input.touch ? 450 : 560;
+    const wrap = (s, font, max) => {
+      ctx.font = font; const out = [];
+      for (const word of s.split(' ')) { const next = out.length ? out[out.length - 1] + ' ' + word : word; if (!out.length || ctx.measureText(next).width > max) out.push(word); else out[out.length - 1] = next; }
+      return out;
+    };
+    let y = top;
+    // the power-up on the field, on top: its symbol, name and what it does, for as long as it's there
+    const powers = match.demo ? [] : match.powerups.map(pu => { const d = POWERUPS[pu.type]; return { power: pu.type, title: d.label.toUpperCase(), info: `${d.info}. Hit it with a bolt!`, color: d.color, life: pu.life, max: pu.life + pu.t }; });
+    for (const c of [...powers, ...[...match.notices].reverse(), ...match.tips.filter(q => !/^power:/.test(q.key))]) {
+      const T = c.title || c.str, bold = `bold ${c.str && c.str[0] === '"' ? 14 : 15}px system-ui, sans-serif`;
+      const ix = c.power ? 44 : 0, head = wrap(T, bold, w - 30 - ix), info = c.info ? wrap(c.info, '13px system-ui, sans-serif', w - 30 - ix) : [];
+      const h = 16 + head.length * 19 + info.length * 17, age = c.max - c.life;
+      if (y > top && y + h > floor) break; // (what doesn't fit waits)
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, c.life * 2.5, c.old ? 1 : age * 8);
+      ctx.translate(c.old ? 0 : Math.max(0, (0.15 - age) * 300), 0); // slides in from the right edge
+      ctx.fillStyle = 'rgba(12,15,35,0.85)'; roundRect(ctx, x, y, w, h, 10); ctx.fill();
+      ctx.fillStyle = c.color; roundRect(ctx, x + w - 5, y, 5, h, 3); ctx.fill();
+      if (c.power) drawPowerIcon(ctx, c.power, x + 30, y + h / 2, 21);
+      ctx.fillStyle = c.color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = bold; head.forEach((l, k) => ctx.fillText(l, x + 13 + ix, y + 18 + k * 19));
+      ctx.save(); ctx.globalAlpha *= 0.35; ctx.fillStyle = '#ffffff'; head.forEach((l, k) => ctx.fillText(l, x + 13 + ix, y + 18 + k * 19)); ctx.restore(); // (lightened: a deep blue was hard to read)
+      ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = '#ffffff';
+      info.forEach((l, k) => ctx.fillText(l, x + 13 + ix, y + 16 + head.length * 19 + k * 17));
+      ctx.restore();
+      y += h + 7;
     }
   },
 
@@ -2634,7 +2668,7 @@ const UI = {
     ctx.fillText('Power-ups', rx, y0);
     ctx.font = '15px system-ui, sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.fillText('Hit a crate with your bolt', rx, y0 + 25);
+    ctx.fillText('Hit one with your bolt', rx, y0 + 25);
     Object.entries(POWERUPS).forEach(([key, def], k) => {
       const y = y0 + (info ? 63 : 50) + k * row, bs = info ? 32 : 26;
       ctx.fillStyle = '#1c2133';
@@ -2809,7 +2843,7 @@ const UI = {
       this.title(ctx, 'TIPS', y + 50, 44);
       [['Your sled is curved:', 'hit a bolt with its edge to send it off at an angle.'],
         ['Push at the last moment:', 'a bolt in the wave flies back much faster.'],
-        ['Power-up crates:', 'a bolt you hit last that flies through one gives you its power.'],
+        ['Power-ups:', 'a bolt you hit last that flies through one gives you its power.'],
         ['Abilities:', 'each bot has its own. The card under your bot shows when it\'s ready.'],
         ['Watch the warnings:', 'every arena changes during a match. Banners warn you first.']].forEach(([a, b], k) => {
         const ry = y + 130 + k * 70;
@@ -2955,7 +2989,7 @@ const UI = {
       lx + 22, colY + colH - 52, lw - 44, '15px system-ui, sans-serif', 'rgba(255,255,255,0.5)', 20);
     // the power cubes that can turn up in this arena
     const types = m.powerupTypes();
-    text('POWER CUBES', rx + 22, colY + 28, 'bold 16px system-ui, sans-serif', '#ffcc33');
+    text('POWER-UPS', rx + 22, colY + 28, 'bold 16px system-ui, sans-serif', '#ffcc33');
     text('Hit one with a bolt: whoever hit that bolt last gets the power.', rx + 22, colY + 54, '15px system-ui, sans-serif', 'rgba(255,255,255,0.65)');
     const row = Math.min(44, (colH - 84) / types.length), bs = Math.min(32, row - 8);
     types.forEach((key, k) => {

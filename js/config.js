@@ -249,7 +249,8 @@ function boltKind(b) {
 // Power cubes by kind: blue helps your sled and core, orange makes a bolt hit harder, green controls the bolt (shades apart within one).
 const POWER_KINDS = { protect: '#3b82f6', attack: '#ff8a1a', control: '#22c55e' };
 
-// info: short line for the legend, and under each cube in the arena; what: the pop-up when a bot gets it.
+// info: short line for the legend; what: said on the cards in the margin, when the first of its kind turns up and when a bot gets it.
+// Its 3D object is the arena's own: Pw_<theme>_<id> in models/pickups/<theme> (tools/blender/pickup_icons.py), over its stand (Render3D.makeCrate).
 // (a cube goes to whoever last hit the bolt that touches it)
 const POWERUPS = {
   grow:   { label: 'Wide Sled',     kind: 'protect', color: '#5aa9ff', icon: 'W', dur: 8, info: 'Your sled gets wider', what: 'Bigger sled for 8s' },

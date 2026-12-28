@@ -49,8 +49,8 @@ class Boss {
   introTick(dt) {
     const m = this.m, d = this.def, was = this.introT;
     if (!was && !m.cineT) { // (an epic entrance letterboxes his name itself: UI.drawCine)
-      m.text(ARENA.CX, ARENA.CY - 120, d.name, d.color, 2.6, 46); // (above the countdown numbers)
-      if (d.title) m.text(ARENA.CX, ARENA.CY - 78, d.title.toUpperCase(), '#ffffff', 2.6, 20);
+      m.title(d.name, d.color, 2.6, 46, -120); // (above the countdown numbers)
+      if (d.title) m.title(d.title.toUpperCase(), '#ffffff', 2.6, 20, -78);
     }
     this.introT += dt;
     if (was < 1.4 && this.introT >= 1.4) {
@@ -323,7 +323,7 @@ class Boss {
       }
     }
     this.move = mv;
-    m.text(this.x, this.front + 50, md.name, '#ffffff', md.warn + 0.4, 30);
+    m.notice(md.name, '#ffffff');
     Sound.power();
   }
 
@@ -478,7 +478,7 @@ class Boss {
 
   stun(t) {
     this.daze = t;
-    this.m.text(this.x, this.front + 74, this.def.guard === 'hands' ? 'DAZED! HIS HANDS ARE UP: HIT HIM!' : 'DAZED! ITS LEGS ARE UP: HIT IT!', '#ffe066', 1.8, 26);
+    this.m.notice(this.def.guard === 'hands' ? 'DAZED! HIS HANDS ARE UP: HIT HIM!' : 'DAZED! ITS LEGS ARE UP: HIT IT!', '#ffe066');
   }
 
   // Fire one of the boss's own bolts. Skipped when the field is already full.
@@ -547,7 +547,6 @@ class Boss {
       if (b.owner >= 0 && --dr.hp <= 0) { // knocked out for a while
         dr.back = d.droneBack;
         m.burst(dr.x, dr.y, '#ffffff', 18, 240);
-        m.text(dr.x, dr.y - 18, 'DRONE DOWN', m.players[b.owner].char.color, 0.8, 18);
       }
     }
     // planted feet (or the king's hands) are solid blocks in front of the mouth (the outer two have the gold toes,
@@ -561,7 +560,6 @@ class Boss {
       if ((l.k === 0 || l.k === this.legs.length - 1) && hit.ny > 0.6 && b.owner >= 0 && this.ventsOpen()) {
         if (b.owner === 0) m.ventHits++;
         m.burst(b.x, b.y, '#ffd700', 12, 200);
-        m.text(b.x, b.y + 22, b.owner === 0 ? `GOLD ${m.ventHits}` : 'GOLD', '#ffd700', 0.8, 20);
         Sound.power();
         return;
       }
@@ -639,11 +637,10 @@ class Boss {
     this.lastBy = b.owner;
     p.dmg += dmg;
     m.burst(b.x, b.y, d.color, 16, 240);
-    m.text(b.x, b.y + 24, `-${dmg}`, p.char.color, 0.8, 28);
     m.shake = Math.max(m.shake, 5);
     Sound.goal(0.45); // a big robot: a deeper voice
     if (this.hp <= 0) {
-      if (m.stage && m.stage.epic) { m.slowT = EPIC.ko; m.text(ARENA.CX, ARENA.CY - 60, 'THE KING HAS FALLEN!', '#ffd700', 3.2, 44); }
+      if (m.stage && m.stage.epic) { m.slowT = EPIC.ko; m.title('THE KING HAS FALLEN!', '#ffd700', 3.2, 44, -60); }
       m.bossDown();
       return;
     }
@@ -681,7 +678,7 @@ class Boss {
     this.rest = 1.6;
     m.rings.push({ x: this.x, y: this.front, r: 20, max: 360, color: d.color });
     m.shake = Math.max(m.shake, 16);
-    m.text(ARENA.CX, ARENA.CY - 40, d.phaseNames[ph - 1], d.color, 2.2, 38);
+    m.notice(d.phaseNames[ph - 1], d.color);
     m.burst(this.x, this.front, d.color, 40, 360);
     Sound.ko();
     if (m.stage && m.stage.epic) { // the final boss: everything slows as he rages, and his castle darkens (Render3D)
@@ -1233,7 +1230,7 @@ class CaptainBoss {
     this.dest = pick(this.track.filter(w => w !== p.i));
     c.hits = 0;
     this.say('course');
-    m.text(...this.textAt(null, null, 50), 'CHANGING COURSE!', '#ffffff', 1.4, 28);
+    m.notice('CHANGING COURSE!', '#ffffff');
     Sound.power(0.6);
     m.tip('course', ...this.textAt(null, null, 30), 30, 'CHANGING COURSE', 'Only the wall he docks at is an open goal. He opens fire as he arrives!', d.color);
   }
@@ -1245,13 +1242,13 @@ class CaptainBoss {
     this.dock = w;
     this.dest = null;
     this.course.t = this.courseTime();
-    const [gx, gy] = toWorld(w, ARENA.S / 2, 30), [tx, ty] = toWorld(w, ARENA.S / 2, 110);
+    const [gx, gy] = toWorld(w, ARENA.S / 2, 30);
     m.rings.push({ x: gx, y: gy, r: 20, max: 300, color: d.color });
-    m.text(tx, ty, 'GOAL OPEN!', '#ffe066', 1.2, 24);
+    m.notice('GOAL OPEN!', '#ffe066');
     if (!alive.length) return;
     const n = d.volley.n[m.difficulty], g0 = CFG.corner + 50, g1 = ARENA.S - CFG.corner - 50;
     this.volley = { t: 0, shots: 0, spots: Array.from({ length: n }, (_, k) => ({ i: pick(alive).i, u: g0 + (g1 - g0) * (k + 0.5) / n + rand(-20, 20) })) };
-    m.text(...this.textAt(null, null, 60), 'VOLLEY!', '#ffffff', d.volley.warn + 0.4, 30);
+    m.notice('VOLLEY!', '#ffffff');
     m.tip('volley', ...this.textAt(null, null, 40), 30, 'VOLLEY', 'Every time he docks he fires a fan of bolts at your core!', '#ffcf4a');
     Sound.power();
   }
@@ -1316,8 +1313,8 @@ class CaptainBoss {
   introTick(dt) {
     const m = this.m, d = this.def, was = this.introT;
     if (!was && !m.cineT) { // (his entrance letterboxes his name itself: UI.drawCine)
-      m.text(ARENA.CX, ARENA.CY - 120, d.name, d.color, 2.6, 46);
-      if (d.title) m.text(ARENA.CX, ARENA.CY - 78, d.title.toUpperCase(), '#ffffff', 2.6, 20);
+      m.title(d.name, d.color, 2.6, 46, -120);
+      if (d.title) m.title(d.title.toUpperCase(), '#ffffff', 2.6, 20, -78);
     }
     this.introT += dt;
     if (was < 1.4 && this.introT >= 1.4) { // a cannon salute
@@ -1347,7 +1344,7 @@ class CaptainBoss {
     if (!force && m.time < this.sayT) return;
     this.sayT = m.time + 3.5;
     const [x, y] = this.spot(CFG.paddleInset + (this.p.i === 2 ? 150 : 170));
-    m.text(x, y, `"${pick(CaptainBoss.LINES[kind])}"`, '#ffe9b8', 1.8, 20);
+    m.notice(`"${pick(CaptainBoss.LINES[kind])}"`, '#ffe9b8');
   }
 
   // ---------- powder kegs (phase 2) ----------
@@ -1378,7 +1375,7 @@ class CaptainBoss {
       this.kegs.push({ x: x0, y: y0, x0, y0, tx, ty, t: -k * 0.25, landed: false });
     }
     this.kick = 0.6;
-    m.text(...this.textAt(null, null, 60), 'POWDER KEGS!', '#ffffff', 1.4, 28);
+    m.notice('POWDER KEGS!', '#ffffff');
     this.say('kegs', true);
     Sound.power(0.6);
     this.tip('kegs', ARENA.CX, ARENA.CY + 60, 30, 'POWDER KEGS', 'They blow when the fuse runs out: every bolt near them flies. Hit one with a bolt to set it off early!', '#ff9f43');
@@ -1462,7 +1459,7 @@ class CaptainBoss {
     this.hold.push({ b, t: m.time });
     this.p.hitFlash = 0.15;
     m.burst(b.x, b.y, d.color, 12, 160);
-    m.text(...this.textAt(b.x, b.y, 34), `GULP! ${this.hold.length}/${d.hold}`, d.color, 0.9, 22);
+    m.notice(`GULP! ${this.hold.length}/${d.hold}`, d.color);
     this.p.joy = Math.max(this.p.joy || 0, 0.9); // (a gloating cackle: his face, Render3D.captainFace)
     Sound.power(0.5);
     this.tip('hold', ...this.textAt(null, null, 40), 30, 'HIS HOLD', `Bolts that hit his sled are swallowed. ${d.hold} and he fires them all back!`, d.color);
@@ -1471,7 +1468,7 @@ class CaptainBoss {
   startBroadside() {
     const m = this.m, alive = m.alivePlayers();
     this.broad = { t: 0, shots: 0, spots: this.hold.map(() => alive.length ? this.goalSpot(pick(alive).i) : this.goalSpot(0)) };
-    m.text(...this.textAt(null, null, 60), 'BROADSIDE!', '#ffffff', this.def.broadside.warn + 0.4, 30);
+    m.notice('BROADSIDE!', '#ffffff');
     Sound.power();
   }
 
@@ -1493,7 +1490,7 @@ class CaptainBoss {
     if (!this.hold.length) { // the recoil rocks his sled: stuck for a moment
       this.broad = null;
       this.p.stun = Math.max(this.p.stun, bs.recoil);
-      m.text(...this.textAt(null, null, 64), 'RECOIL! HIT HIM NOW!', '#ffe066', 1.4, 26);
+      m.notice('RECOIL! HIT HIM NOW!', '#ffe066');
     }
   }
 
@@ -1525,7 +1522,7 @@ class CaptainBoss {
     if (!alive.length) return;
     if (m.fieldCount() >= m.boltCap(this.def.maxBalls)) { c.t = 0.6; return; } // (field full: try again shortly)
     c.aim = { t: 0, ...this.goalSpot(pick(alive).i) };
-    m.text(...this.textAt(null, null, 60), 'CANNON!', '#ffffff', cd.warn + 0.3, 26);
+    m.notice('CANNON!', '#ffffff');
     Sound.power(0.7);
     m.tip('cannon', ...this.textAt(null, null, 40), 30, 'BOW CANNON', 'Every few seconds he fires at a marked core. Block it!', '#ff3355');
   }
@@ -1577,7 +1574,7 @@ class CaptainBoss {
         const at = g.aim.i;
         g.aim = { t: 0, i: at, u: mid - g.side * off };
         other.aim = { t: 0, i: at, u: mid - other.side * off, late: gd.cross };
-        m.text(ARENA.CX, ARENA.T + 250, 'CROSSFIRE!', '#ff5d73', gd.warn[m.difficulty] + 0.3, 30);
+        m.notice('CROSSFIRE!', '#ff5d73');
         this.tip('cross', ARENA.CX, ARENA.CY - 20, 30, 'CROSSFIRE', 'Both cannons fire, one just after the other. Knock one out and he can\'t!', '#ff3355');
       }
       Sound.power(0.4);
@@ -1593,7 +1590,7 @@ class CaptainBoss {
     g.hits = (g.hits || 0) + 1;
     const need = this.def.guns.hits;
     if (g.hits < need) {
-      m.text(g.x - g.side * 110, g.y + 90, `CANNON ${g.hits}/${need}`, '#ffe066', 1, 22);
+      m.notice(`CANNON ${g.hits}/${need}`, '#ffe066');
       m.burst(b.x, b.y, '#ffcf4a', 10, 200);
       g.kick = Math.max(g.kick, 0.5); // (it rocks)
       Sound.paddle(500);
@@ -1607,7 +1604,7 @@ class CaptainBoss {
     m.burst(b.x, b.y, '#ffcf4a', 26, 320);
     m.burst(g.x, g.y, '#6b7080', 18, 160); // (smoke)
     m.rings.push({ x: g.x, y: g.y, r: 14, max: 130, color: '#ffcf4a' });
-    m.text(ix - g.side * 40, iy, 'CANNON OUT!', '#ffe066', 1.4, 26);
+    m.notice('CANNON OUT!', '#ffe066');
     m.shake = Math.max(m.shake, 7);
     Sound.smash();
     this.say('gun');
@@ -1664,7 +1661,6 @@ class CaptainBoss {
     if (b.owner >= 0 && this.ventsOpen()) { // his gold bumper
       if (b.owner === 0) m.ventHits++;
       m.burst(b.x, b.y, '#ffd700', 12, 200);
-      m.text(b.x, b.y + 22, b.owner === 0 ? `GOLD ${m.ventHits}` : 'GOLD', '#ffd700', 0.8, 20);
     }
     if (this.hold.length < d.hold && !this.broad) { this.absorb(b); return; }
     m.paddleHit(b, this.p, u); // hold full (or firing): batted back like any sled
@@ -1676,7 +1672,7 @@ class CaptainBoss {
     const m = this.m, d = this.def, p = this.p;
     b.eaten = true;
     const gu = clamp(toLocal(g, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner);
-    const [gx, gy] = toWorld(g, gu, 8), [rx, ry] = toWorld(g, gu, 20), [px, py] = toWorld(g, gu, 150);
+    const [gx, gy] = toWorld(g, gu, 8), [rx, ry] = toWorld(g, gu, 20);
     m.burst(gx, gy, d.color, 22, 260);
     if (b.owner < 0) { Sound.wall(); return; } // nobody's bolt: no damage
     const dmg = b.fire ? 2 : 1, by = m.players[b.owner];
@@ -1690,7 +1686,6 @@ class CaptainBoss {
     p.lifeFlash = 0.5;
     p.ouch = 1.1;
     m.rings.push({ x: rx, y: ry, r: 10, max: 150, color: d.color });
-    m.pops.push({ x: px, y: py, str: `-${dmg}`, color: d.color, sub: `${by.char.name} landed a hit!`, t: 1.5, max: 1.5 });
     m.shake = Math.max(m.shake, 8);
     Sound.goal(0.45);
     if (by.ctrl) Sound.say('score', m.voice(by));
@@ -1707,7 +1702,7 @@ class CaptainBoss {
     const m = this.m, cd = this.def.chest, [x0, y0] = this.nose();
     const tx = ARENA.CX + rand(-140, 140), ty = ARENA.CY + rand(-30, 60);
     this.chest = { x: x0, y: y0, x0, y0, tx, ty, t: 0, landed: false, hits: 0, life: cd.life[m.difficulty], sink: 0, open: 0 };
-    m.text(ARENA.CX, ARENA.CY + 70, 'HIS TREASURE CHEST!', '#ffd700', 1.8, 30);
+    m.notice('HIS TREASURE CHEST!', '#ffd700');
   }
   tickChest(dt) {
     const m = this.m, cd = this.def.chest, c = this.chest;
@@ -1728,7 +1723,7 @@ class CaptainBoss {
     if (c.open) { if ((c.open += dt) > 2.5) this.chest = null; return; } // (cracked open: it shows a moment, then it's gone)
     if (c.sink) { if ((c.sink += dt) > 1.2) this.chest = null; return; }
     c.life -= dt;
-    if (c.life <= 0) { c.sink = 0.001; m.text(c.x, c.y - 40, 'IT SANK...', '#9fb3c8', 1.4, 22); Sound.wall(400); }
+    if (c.life <= 0) { c.sink = 0.001; m.notice('IT SANK...', '#9fb3c8'); Sound.wall(400); }
   }
   hitChest(b) {
     const m = this.m, cd = this.def.chest, c = this.chest;
@@ -1736,14 +1731,14 @@ class CaptainBoss {
     if (b.owner !== 0) { Sound.wall(); return; } // (only your bolts crack it)
     c.hits++;
     m.shake = Math.max(m.shake, 4);
-    if (c.hits < cd.hits) { m.text(c.x, c.y - 44, `CHEST ${c.hits}/${cd.hits}`, '#ffd700', 1, 24); Sound.paddle(500); return; }
+    if (c.hits < cd.hits) { m.notice(`CHEST ${c.hits}/${cd.hits}`, '#ffd700'); Sound.paddle(500); return; }
     c.open = 0.001;
     m.treasure = true;
     m.burst(c.x, c.y, '#ffd700', 40, 360);
     m.burst(c.x, c.y, '#fff3b0', 20, 240);
     m.rings.push({ x: c.x, y: c.y, r: 12, max: 220, color: '#ffd700' });
-    m.text(c.x, c.y - 50, 'TREASURE MAP!', '#ffd700', 2.2, 34);
-    m.text(c.x, c.y - 16, 'Sink him for the secret bonus stage', '#ffffff', 2.2, 18);
+    m.notice('TREASURE MAP!', '#ffd700');
+    m.notice('Sink him for the secret bonus stage', '#ffffff');
     m.shake = Math.max(m.shake, 10);
     Sound.power();
     this.say('chest', true);
@@ -1763,7 +1758,7 @@ class CaptainBoss {
     m.rings.push({ x: fx, y: fy, r: 20, max: 360, color: d.color });
     m.shake = Math.max(m.shake, 16);
     m.slowT = d.show.phase; // (everything slows as his furnace flares and his topsails drop: Render3D.furnaceCaptain)
-    m.text(ARENA.CX, ARENA.CY - 40, d.phaseNames[ph - 1], d.color, 2.2, 38);
+    m.notice(d.phaseNames[ph - 1], d.color);
     m.burst(fx, fy, d.color, 40, 360);
     Sound.ko();
   }

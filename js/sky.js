@@ -64,7 +64,7 @@ class SkyFrost {
     this.sinks = this.sinks.filter(s => s.t < LAKE.sink);
     if (this.state === 'solid') {
       this.newIce = Math.max(0, this.newIce - dt / LAKE.settle);
-      if (this.t <= 0) { this.state = 'crack'; this.t = LAKE.crack; Sound.fx('crack', 1); m.text(x, y - 70, 'CRACKING!', '#bfe9ff', LAKE.crack, 26); }
+      if (this.t <= 0) { this.state = 'crack'; this.t = LAKE.crack; Sound.fx('crack', 1); m.notice('CRACKING!', '#bfe9ff'); }
     } else if (this.state === 'crack') {
       if (Math.random() < dt * 6) { Sound.fx('crack', 0.7); m.burst(x + rand(-70, 70), y + rand(-70, 70), '#e8f6ff', 5, 120); }
       m.shake = Math.max(m.shake, 1.5);
@@ -80,7 +80,7 @@ class SkyFrost {
         const a = rand(0, Math.PI * 2);
         this.wind = { a, dx: Math.cos(a), dy: Math.sin(a) };
         this.state = 'wind'; this.t = LAKE.wind;
-        m.text(x - this.wind.dx * 210, y - this.wind.dy * 210, 'COLD WIND!', '#dff6ff', 1.6, 28);
+        m.notice('COLD WIND!', '#dff6ff');
         m.tip('wind', x - this.wind.dx * 210, y - this.wind.dy * 210, 10, 'COLD WIND', 'Blows every bolt its way and freezes the hole over.', '#dff6ff', 3.5);
         Sound.fx('boost', 1); Sound.fx('warp', 0.8);
       }
@@ -104,7 +104,6 @@ class SkyFrost {
         this.sinks.push({ x: b.x, y: b.y, t: 0, rot: b.rot || 0 });
         m.burst(b.x, b.y, '#9fdcff', 20, 220); m.burst(b.x, b.y, '#ffffff', 10, 160);
         m.rings.push({ x: b.x, y: b.y, r: 6, max: 50, color: '#bfe9ff' });
-        m.text(b.x, b.y - 30, 'SUNK!', '#9fdcff', 0.9, 22);
         Sound.fx('swallow', 0.9);
       }
     }
@@ -303,7 +302,7 @@ class SkyEruption {
       const ks = [0, 1, 2, 3].filter(k => k !== this.k);
       this.k = pick(ks); this.state = 'warn'; this.t = ERUPT.warn;
       const pl = this.pillar();
-      m.text(pl.x - pl.sx * 110, pl.y - pl.sy * 110, 'ERUPTING!', '#ff7a2f', ERUPT.warn, 26);
+      m.notice('ERUPTING!', '#ff7a2f');
       m.tip('erupt', pl.x - pl.sx * 150, pl.y - pl.sy * 150, 10, 'ERUPTION', 'This corner is about to blow and shoot out a burst of bolts!', '#ff7a2f', ERUPT.warn + 1);
       Sound.fx('charge', 0.9); Sound.fx('erupt', 0.4);
     } else if (this.state === 'warn') {
@@ -336,7 +335,7 @@ class SkyEruption {
     const [mx, my] = [pl.x - pl.sx * 60, pl.y - pl.sy * 60];
     m.burst(mx, my, '#ff7a2f', 40, 420); m.burst(mx, my, '#ffe066', 20, 300);
     m.rings.push({ x: mx, y: my, r: 20, max: 220, color: '#ff7a2f' });
-    m.text(mx - pl.sx * 50, my - pl.sy * 50, 'ERUPTION!', '#ffb347', 1, 30);
+    m.notice('ERUPTION!', '#ffb347');
     Sound.fx('erupt');
     this.bombs = Array.from({ length: 22 }, () => ({ a: rand(0, Math.PI * 2), sp: rand(60, 220), up: rand(320, 520), t: rand(-1.8, 0) })); // (flung out all through it)
   }
@@ -444,7 +443,7 @@ class SkyWell {
       if (d < 8) [this.tx, this.ty] = this.spot();
       else { const s = Math.min(d, WELL.speed * dt); this.x += dx / d * s; this.y += dy / d * s; }
       this.grow = Math.min(1, this.grow + dt * 1.6); // (opening up)
-      if (this.eaten.length >= this.need) { this.state = 'critical'; this.t = 0; m.text(this.x, this.y - 60, 'CRITICAL!', '#ff5d8f', 1.2, 26); Sound.fx('charge', 1); }
+      if (this.eaten.length >= this.need) { this.state = 'critical'; this.t = 0; m.notice('CRITICAL!', '#ff5d8f'); Sound.fx('charge', 1); }
       else if (this.t > WELL.blinkAfter) { this.state = 'blink'; this.t = 0; }
     } else if (this.state === 'critical') {
       m.shake = Math.max(m.shake, 2 + this.t * 3);
@@ -485,7 +484,7 @@ class SkyWell {
     m.burst(this.x, this.y, '#ff5d8f', 40, 520);
     m.burst(this.x, this.y, '#c77dff', 40, 360);
     m.rings.push({ x: this.x, y: this.y, r: 20, max: 380, color: '#ff9ed0' });
-    m.text(this.x, this.y - 60, 'SUPERNOVA!', '#ff9ed0', 1.4, 34);
+    m.notice('SUPERNOVA!', '#ff9ed0');
     Sound.fx('erupt');
     this.state = 'gone'; this.t = 0;
     [this.nx, this.ny] = this.spot();
@@ -508,7 +507,6 @@ class SkyWell {
     this.eaten.push(b);
     this.t = Math.min(this.t, WELL.blinkAfter - 6); // (a meal keeps it here a little longer)
     this.m.burst(this.x, this.y, '#ff9ed0', 14, 160);
-    this.m.text(this.x, this.y - 46, `${this.eaten.length}/${this.need}`, '#ff9ed0', 0.8, 24);
     Sound.fx('swallow', 0.8);
   }
   draw(ctx, solid) {
@@ -732,7 +730,7 @@ class SkyNeon {
       this.n++; this.cut = this.n % N.cutEvery === 0;
       do this.next = Math.floor(rand(0, N.colors.length)); while (this.next === this.ci);
       this.state = 'strobe'; this.t = N.strobe;
-      m.text(ARENA.CX, ARENA.CY - 140, this.cut ? 'POWER CUT!' : 'COLOR SHIFT!', this.cut ? '#ffffff' : NEON.colors[this.next][0], N.strobe + 0.8, 28);
+      m.notice(this.cut ? 'POWER CUT!' : 'COLOR SHIFT!', this.cut ? '#ffffff' : NEON.colors[this.next][0]);
       Sound.fx('shortOut');
     } else if (this.state === 'strobe' || this.state === 'back') { // stuttering: slow, soft pulses (photosensitive-safe)
       const dur = this.state === 'strobe' ? N.strobe : N.back, e = Math.min(dur, dur - this.t), u = e / dur;
@@ -877,7 +875,7 @@ class SkyPyramid {
       fired++; this.glow[f] = 1.4;
       m.burst(b.x, b.y, '#ffc040', 10, 160);
     }
-    if (fired) { Sound.launch(); if (faces.length > 1) m.text(this.x, this.y - 120, 'VOLLEY!', '#f2c040', 1.2, 24); }
+    if (fired) { Sound.launch(); if (faces.length > 1) m.notice('VOLLEY!', '#f2c040'); }
     this.shots++; this.face = (this.face + 1) % 4;
     this.gun = P.fire;
   }
@@ -888,7 +886,7 @@ class SkyPyramid {
     this.t -= dt;
     if (this.state === 'down' && this.t <= 0) {
       this.state = 'warn'; this.t = P.warn;
-      m.text(this.x, this.y - 150, 'THE MACHINE RISES!', '#f2c040', P.warn + 1, 28);
+      m.notice('THE MACHINE RISES!', '#f2c040');
       Sound.fx('erupt', 0.5);
     } else if (this.state === 'warn') {
       m.shake = Math.max(m.shake, 2.5);
@@ -1067,7 +1065,7 @@ class SkySands {
       const a = Math.floor(rand(0, 4)) * Math.PI / 2 + rand(-0.3, 0.3);
       this.gust = { dx: Math.cos(a), dy: Math.sin(a), t: SANDS.gust };
       this.gustT = rand(...SANDS.gustEvery);
-      m.text(ARENA.CX - this.gust.dx * 230, ARENA.CY - this.gust.dy * 230, 'SANDSTORM!', '#f2d8a0', 1.5, 28);
+      m.notice('SANDSTORM!', '#f2d8a0');
       m.tip('gust', ARENA.CX - this.gust.dx * 230, ARENA.CY - this.gust.dy * 230, 10, 'SANDSTORM', 'A hot gust pushes every bolt its way.', '#f2d8a0', 3);
       Sound.fx('boost', 0.8);
     }

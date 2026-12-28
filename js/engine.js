@@ -478,69 +478,40 @@ function drawAbilityBadge(ctx, id, x, y, r) {
 }
 
 function drawPowerIcon(ctx, type, x, y, s) {
+  // (the same symbol and colour as its object on the field: tools/blender/pickup_icons.py)
+  const col = POWERUPS[type].color, shape = (pts, fill = col, edge = 0.13) => {
+    ctx.beginPath(); pts.forEach(([a, b]) => ctx.lineTo(a * s, b * s)); ctx.closePath();
+    if (edge) { ctx.lineWidth = s * edge * 2; ctx.strokeStyle = '#ffffff'; ctx.stroke(); }
+    ctx.fillStyle = fill; ctx.fill();
+  };
   ctx.save();
   ctx.translate(x, y);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   switch (type) {
-    case 'grow': // wide sled: a bar with outward arrows
-      ctx.fillStyle = '#86efac';
-      ctx.fillRect(-s * 0.42, -s * 0.13, s * 0.84, s * 0.26);
-      for (const d of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(d * s * 0.78, 0); ctx.lineTo(d * s * 0.46, -s * 0.32); ctx.lineTo(d * s * 0.46, s * 0.32);
-        ctx.fill();
-      }
+    case 'grow': // a double arrow
+      shape([[-0.8, 0], [-0.36, -0.46], [-0.36, -0.17], [0.36, -0.17], [0.36, -0.46], [0.8, 0], [0.36, 0.46], [0.36, 0.17], [-0.36, 0.17], [-0.36, 0.46]], col, 0.07);
       break;
-    case 'magnet': {
-      ctx.lineWidth = s * 0.36;
-      ctx.strokeStyle = '#e5484d';
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.45, s * 0.45);
-      ctx.lineTo(-s * 0.45, 0);
-      ctx.arc(0, 0, s * 0.45, Math.PI, 0);
-      ctx.lineTo(s * 0.45, s * 0.45);
-      ctx.stroke();
-      ctx.strokeStyle = '#e8eef6';
-      ctx.lineCap = 'butt';
-      for (const side of [-1, 1]) {
-        ctx.beginPath(); ctx.moveTo(side * s * 0.45, s * 0.3); ctx.lineTo(side * s * 0.45, s * 0.62); ctx.stroke();
-      }
-      break;
-    }
-    case 'charge': { // lightning bolt
-      const pts = [[0.15, -0.65], [-0.38, 0.08], [-0.03, 0.08], [-0.15, 0.65], [0.4, -0.12], [0.05, -0.12]];
-      ctx.beginPath();
-      pts.forEach(([px, py]) => ctx.lineTo(px * s, py * s));
-      ctx.closePath();
-      ctx.fillStyle = '#ffe066';
-      ctx.fill();
-      ctx.lineWidth = s * 0.08;
-      ctx.strokeStyle = '#7a5a00';
-      ctx.stroke();
-      break;
-    }
-    case 'multi': // three nuts
-      drawNut(ctx, -s * 0.36, s * 0.24, s * 0.32, 0.3, '#e8eef6');
-      drawNut(ctx, s * 0.36, s * 0.24, s * 0.32, 0.8, '#e8eef6');
-      drawNut(ctx, 0, -s * 0.34, s * 0.32, 0, '#e8eef6');
-      break;
-    case 'shield': {
-      ctx.beginPath();
-      ctx.moveTo(0, -s * 0.62);
-      ctx.lineTo(s * 0.5, -s * 0.4);
-      ctx.lineTo(s * 0.45, s * 0.12);
-      ctx.quadraticCurveTo(s * 0.32, s * 0.5, 0, s * 0.66);
-      ctx.quadraticCurveTo(-s * 0.32, s * 0.5, -s * 0.45, s * 0.12);
-      ctx.lineTo(-s * 0.5, -s * 0.4);
-      ctx.closePath();
-      ctx.fillStyle = '#c4b5fd';
-      ctx.fill();
-      ctx.lineWidth = s * 0.1;
+    case 'magnet': // a U, its tips pale
+      ctx.lineCap = 'butt'; ctx.lineWidth = s * 0.38; ctx.strokeStyle = col;
+      ctx.beginPath(); ctx.moveTo(-s * 0.45, s * 0.36); ctx.lineTo(-s * 0.45, -s * 0.1); ctx.arc(0, -s * 0.1, s * 0.45, Math.PI, 0); ctx.lineTo(s * 0.45, s * 0.36); ctx.stroke();
       ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
+      for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(d * s * 0.45, s * 0.34); ctx.lineTo(d * s * 0.45, s * 0.66); ctx.stroke(); }
       break;
-    }
+    case 'charge': // a lightning bolt
+      shape([[0.18, -0.7], [-0.42, 0.1], [-0.05, 0.1], [-0.18, 0.7], [0.44, -0.14], [0.07, -0.14]], '#5f7dff', 0.09);
+      break;
+    case 'multi': // three bolts close together, a band round each
+      for (const [a, b] of [[0, -0.36], [-0.38, 0.3], [0.38, 0.3]]) {
+        ctx.beginPath(); ctx.arc(a * s, b * s, s * 0.35, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.save(); ctx.clip();
+        ctx.lineWidth = s * 0.17; ctx.strokeStyle = '#22c55e'; ctx.beginPath(); ctx.moveTo((a - 0.35) * s, b * s); ctx.quadraticCurveTo(a * s, (b + 0.16) * s, (a + 0.35) * s, b * s); ctx.stroke(); ctx.restore();
+      }
+      break;
+    case 'shield':
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.68); ctx.lineTo(s * 0.54, -s * 0.46); ctx.lineTo(s * 0.5, s * 0.12);
+      ctx.quadraticCurveTo(s * 0.36, s * 0.52, 0, s * 0.7); ctx.quadraticCurveTo(-s * 0.36, s * 0.52, -s * 0.5, s * 0.12); ctx.lineTo(-s * 0.54, -s * 0.46); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = s * 0.14; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      break;
     case 'fire': { // flame
       const flame = (k, color) => {
         ctx.beginPath();
@@ -557,15 +528,9 @@ function drawPowerIcon(ctx, type, x, y, s) {
       flame(0.55, '#ffd166');
       break;
     }
-    case 'turbo': { // two chevrons, racing right
-      ctx.strokeStyle = '#e0f4ff';
-      ctx.lineWidth = s * 0.2;
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      for (const x of [-0.38, 0.1]) {
-        ctx.beginPath(); ctx.moveTo((x - 0.06) * s, -s * 0.44); ctx.lineTo((x + 0.32) * s, 0); ctx.lineTo((x - 0.06) * s, s * 0.44); ctx.stroke();
-      }
+    case 'turbo': // a double chevron
+      for (const d of [-0.62, 0.02]) shape([[0, d], [-0.56, d + 0.44], [-0.56, d + 0.7], [0, d + 0.28], [0.56, d + 0.7], [0.56, d + 0.44]], col, 0.06);
       break;
-    }
   }
   ctx.restore();
 }

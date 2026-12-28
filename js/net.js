@@ -13,7 +13,7 @@
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 2, // bump whenever the match or these messages change: only the same version can play together
+  v: 3, // bump whenever the match or these messages change: only the same version can play together
   lib: 'https://cdn.jsdelivr.net/npm/@poki/netlib@0.0.21/dist/legacy.js',
   sri: 'sha384-SWxvzdosExvp+wJulUmZ65imEzFpJwgOdhN97yRNh6eWKbZJTzWTK3SMe5IBZkTr',
   max: 4,
@@ -34,12 +34,12 @@ const NET_NAMES = [
 const NetSync = {
   // what isn't sent: fixed for the whole match, each screen's own effects, and the bots' thoughts (only the host thinks)
   ROOT: new Set(['stage', 'stageNo', 'theme', 'level', 'skin', 'teams', 'party', 'riders', 'chutes', 'events', 'net', 'puppet', 'own', 'coop',
-    'particles', 'texts', 'callouts', 'banner', 'tips', 'tipSeen', 'zaps', 'rings', 'pops', 'shake', 'music', 'view', 'over', 'humanOut', 'watching',
-    'cubeTip', 'carryTip', 'magnetTip', 'demo', 'fpBar']),
+    'particles', 'notices', 'titles', 'callouts', 'banner', 'tips', 'tipSeen', 'zaps', 'rings', 'shake', 'music', 'view', 'over', 'humanOut', 'watching',
+    'carryTip', 'magnetTip', 'demo', 'fpBar']),
   PLAYER: new Set(['char', 'ability', 'human', 'ctrl', 'pn', 'p2', 'design', 'ball', 'name', 'lights', 'threat', 'lookAt', 'lookX', 'lookY', 'think',
     'urgency', 'target', 'decide', 'idle', 'aimBall', 'aimErr', 'aimMiss', 'away', 'nu', 'nv', 'ou', 'want']),
   BALL: new Set(['trail', 'rot', 'rolled', 'ox', 'oy']),
-  FX: ['texts', 'callouts', 'tips', 'zaps', 'rings', 'pops'],
+  FX: ['notices', 'titles', 'callouts', 'tips', 'zaps', 'rings'],
   nid: 0,
   plain(v) { const c = v.constructor; return c === Object || c === Array || c === undefined || v instanceof Set || /^Sky/.test(c.name || ''); },
   num(v) { return Number.isFinite(v) ? (Math.abs(v) >= 10 ? Math.round(v * 100) / 100 : Math.round(v * 1000) / 1000) : { $i: v > 0 ? 1 : v < 0 ? -1 : 0 }; },
@@ -568,7 +568,7 @@ const Net = {
   sendState(m, G) {
     const full = NetSync.encode(m), d = NetSync.diff(G.prev, full), ev = G.ev.splice(0);
     G.prev = full;
-    for (const k of NetSync.FX) for (const x of m[k]) { // new pop-ups, rings, texts...
+    for (const k of NetSync.FX) for (const x of m[k]) { // new cards, rings, titles...
       if (x.n) continue;
       const o = {};
       for (const q of Object.keys(x)) if (q !== 'k') o[q] = q === 'p' ? { $p: x.p.k } : typeof x[q] === 'number' ? NetSync.num(x[q]) : x[q];
@@ -671,7 +671,7 @@ const Net = {
           const x = { ...e[3], n: 1 }, L = e[2];
           if (x.p) x.p = m.players[x.p.$p];
           if (L === 'callouts') m.callouts = m.callouts.filter(c => c.p !== x.p);
-          if (L === 'pops') m.pops = m.pops.filter(q => Math.hypot(q.x - x.x, q.y - x.y) > 200);
+          if (L === 'notices') m.notices = m.notices.filter(q => q.key !== x.key);
           if (m[L].length < 40) m[L].push(x);
         }
       } catch (err) { /* a stray event */ }

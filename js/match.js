@@ -130,7 +130,6 @@ class Match {
     this.tips = []; this.tipSeen = new Set(); // hazard explainer tags (see tip)
     this.zaps = [];     // short lightning lines from a bot to the rivals it hit with an effect
     this.rings = []; // expanding shockwave rings
-    this.pops = [];  // big goal pop-ups (see goal, drawPops)
     // the player's equipped cosmetics: the bolt skin shows on bolts the player hit last (boltSkin;
     // your bot's skin: sledDesign, see Render3D.riderModel)
     this.skin = BOLT_SKINS.find(s => s.id === Save.data.skin) || BOLT_SKINS[0];
@@ -138,7 +137,8 @@ class Match {
     this.pending = [];   // respawn timers for regular balls
     this.powerups = [];
     this.particles = [];
-    this.texts = [];
+    this.notices = []; // the news in the right margin (see notice)
+    this.titles = [];  // big words over the arena, only while nobody plays (see title)
     this.time = 0;
     this.countdown = 3.2;
     // the final boss's entrance (EPIC): seconds of cinematic before the countdown, and slow motion (seconds left)
@@ -220,9 +220,10 @@ class Match {
     for (const h of this.sky) if (h.intro) h.intro(); // (their explainer tags, through the countdown)
   }
 
-  // Hazard explainer tags (see drawTips): a card over a hazard in the arena saying what it is and what it does.
+  // Hazard explainers (drawn by UI.drawNoticeFeed): a card in the screen's right margin saying what a hazard is and what it
+  // does, while rings pulse on the floor at its spot (x, y; see updateEffects). Nothing's written over the field.
   // Each hazard (key) is explained once a match: at the start, or the first time it shows up.
-  tip(key, x, y, h, title, info, color, life = 5.5) {
+  tip(key, x, y, h, title, info, color, life = 6.5) {
     if (this.tipSeen.has(key)) return;
     this.tipSeen.add(key);
     this.tips.push({ key, x, y, h, title, info, color, life, max: life });
@@ -318,7 +319,6 @@ class Match {
     if (h.reforge) { // a bolt that fell through a trapdoor, reprinted molten (Overclocked) above Rookie (see SkyTrapdoors)
       h.reforge = false;
       if (this.difficulty > 0) b.fire = true;
-      this.text(h.x, h.y - 40, 'REFORGED!', '#ff7a2f', 0.9, 22);
     }
     h.flash = 0.3;
     this.burst(h.x + dx * out, h.y + dy * out, '#ffa94d', 16, 200);
@@ -353,8 +353,8 @@ class Match {
       const [x, y] = toWorld(side, rand(CFG.corner + 60, ARENA.S - CFG.corner - 60), 70);
       ev.from = { x, y, nx: s.nx, ny: s.ny };
     }
-    this.text(ARENA.CX, ARENA.CY - 90, say[0], say[1], STAGE_EVENTS.warn + 0.4, 32);
-    if (say[2]) this.text(ARENA.CX, ARENA.CY - 55, say[2], '#ffffff', STAGE_EVENTS.warn + 0.4, 18);
+    this.notice(say[0], say[1]);
+    if (say[2]) this.notice(say[2], '#ffffff');
     Sound.count();
   }
 
@@ -419,7 +419,7 @@ class Match {
     }
     if (this.lava.length) this.updateLava(dt);
     const tl = this.tilt;
-    if (tl && !this.vault && tl.t > 0 && (tl.t -= dt) <= 0) { tl.tx = tl.ty = 0; this.text(CX, CY - 90, 'LEVEL', '#9be7ff', 1, 26); }
+    if (tl && !this.vault && tl.t > 0 && (tl.t -= dt) <= 0) { tl.tx = tl.ty = 0; }
     const tw = this.twister;
     if (tw) {
       tw.x += tw.vx * dt; tw.y += tw.vy * dt;
@@ -451,7 +451,7 @@ class Match {
         if (++J.n % T.bigEvery === 0) { // every few failures, they all go at once
           J.k = -1; J.state = 'alarm'; J.t = T.spinWarn;
           J.a0 = rand(0, Math.PI * 2); J.dir = pick([-1, 1]); J.age = 0; J.a = J.a0;
-          this.text(ARENA.CX, ARENA.CY - 90, 'TOTAL POWER FAILURE!', '#ff4d5e', T.spinWarn + 0.5, 34);
+          this.notice('TOTAL POWER FAILURE!', '#ff4d5e');
           this.shake = Math.max(this.shake, 6);
           Sound.count(); // (the alarm)
           break;
@@ -461,12 +461,12 @@ class Match {
           J.state = 'charge'; J.t = 99;
           const pl = this.pillars[J.k];
           this.storm.strikes.push({ x: pl.x, y: pl.y, r: T.r, t: T.warn, engine: J.k });
-          this.text(...this.mouth(pl, CFG.pillar + 40), 'LIGHTNING!', '#9be7ff', T.warn + 0.3, 24);
+          this.notice('LIGHTNING!', '#9be7ff');
           Sound.fx('charge');
           break;
         }
         J.state = 'sputter'; J.t = T.sputter;
-        this.text(...this.mouth(this.pillars[J.k], CFG.pillar + 40), 'THRUSTER FAILING!', '#ffb347', T.sputter + 0.3, 22);
+        this.notice('THRUSTER FAILING!', '#ffb347');
         Sound.count(); // (the alarm)
         break;
       case 'alarm': J.state = 'spin'; J.t = T.spinTime; Sound.fx('powerCut'); break;
@@ -474,7 +474,7 @@ class Match {
         J.state = 'restart'; J.t = T.restart;
         tl.tx = tl.ty = 0;
         this.shake = Math.max(this.shake, 8);
-        this.text(ARENA.CX, ARENA.CY - 90, 'POWER RESTORED', '#78e6ff', 1.2, 30);
+        this.notice('POWER RESTORED', '#78e6ff');
         Sound.boost();
         break;
       case 'sputter': // it cuts out: the dock sags toward that corner
@@ -487,7 +487,7 @@ class Match {
         J.state = 'restart'; J.t = T.restart;
         tl.tx = tl.ty = 0;
         this.shake = Math.max(this.shake, 4);
-        if (pl) this.text(...this.mouth(pl, CFG.pillar + 40), 'BACK ONLINE', '#78e6ff', 1, 22);
+        if (pl) this.notice('BACK ONLINE', '#78e6ff');
         Sound.boost();
         break;
       default: J.state = 'ok'; J.k = -1; J.t = rand(...T.every);
@@ -509,7 +509,7 @@ class Match {
     this.burst(mx, my, '#ffb347', 24, 300);
     this.burst(mx, my, '#3b3f4a', 16, 160); // (smoke)
     this.rings.push({ x: mx, y: my, r: 20, max: 260, color: '#9be7ff' });
-    this.text(...this.mouth(pl, CFG.pillar + 60), 'ENGINE HIT!', '#ffb347', 1.4, 28);
+    this.notice('ENGINE HIT!', '#ffb347');
     Sound.ko();
     Sound.fx('powerCut');
   }
@@ -594,7 +594,7 @@ class Match {
     pl.flash = 0.5;
     this.burst(x, y, '#ffd700', 20, 240);
     Sound.power();
-    if (pl.need > 0) { this.text(x, y - 34, `${pl.need} more`, '#ffd700', 0.9); return; }
+    if (pl.need > 0) return;
     v.cleared++;
     v.time += VAULT.bonus;
     pl.max = Math.min(VAULT.maxNeed, pl.max + 1);
@@ -602,8 +602,8 @@ class Match {
     this.shake = Math.max(this.shake, 8);
     this.burst(x, y, '#ffffff', 24, 320);
     Sound.smash();
-    this.text(x, y - 34, `CLEARED!  +${VAULT.bonus}s`, '#ffd700', 1.4, 26);
-    if (v.cleared === v.target) this.text(ARENA.CX, ARENA.CY - 60, 'VAULT CRACKED! Keep going!', '#ffd700', 2.2, 32);
+    this.notice(`CLEARED!  +${VAULT.bonus}s`, '#ffd700');
+    if (v.cleared === v.target) this.notice('VAULT CRACKED! Keep going!', '#ffd700');
   }
 
   // The vault run ends when the clock hits zero: enough holes cleared is a win, with the victory moment.
@@ -612,7 +612,7 @@ class Match {
     v.time = 0;
     this.endPlay();
     me.place = v.cleared >= v.target ? 1 : 2;
-    this.text(ARENA.CX, ARENA.CY - 60, "TIME'S UP!", '#ffd700', 2, 40);
+    this.title("TIME'S UP!", '#ffd700', 2, 40, -60);
     if (me.place === 1) { this.winner = me; this.victoryT = 0; this.endTimer = 6; }
     else { Sound.ko(); this.endTimer = 2.5; }
   }
@@ -630,7 +630,7 @@ class Match {
       s.gust = 3.2;
       s.wind = pick([0, 1, 2, 3]) * Math.PI / 2 + rand(-0.35, 0.35);
       s.gustT = rand(8, 12);
-      this.text(ARENA.CX, ARENA.CY - 60, 'GUST!', '#9be7ff', 1, 28);
+      this.notice('GUST!', '#9be7ff');
     }
     // the storm cloud drifts from spot to spot (slower while it's about to strike); lightning hits right under it
     const c = s.cloud, dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
@@ -662,7 +662,6 @@ class Match {
       b.vx = Math.cos(a) * sp;
       b.vy = Math.sin(a) * sp;
       b.curve = null;
-      this.text(b.x, b.y - 20, 'ZAP!', '#9be7ff', 0.7);
     }
   }
 
@@ -707,7 +706,6 @@ class Match {
       pl.flash = Math.max(0, pl.flash - dt);
       if (pl.refill > 0 && (pl.refill -= dt) <= 0) { // a cleared vault hole reopens, needing one more bolt
         pl.need = pl.max;
-        this.text(...this.mouth(pl, CFG.pillar + 30), `OPEN: ${pl.need}`, '#ffd700', 1);
       }
     }
     const tl = this.tilt;
@@ -716,7 +714,6 @@ class Match {
         tl.t = rand(...VAULT.tiltEvery);
         const level = Math.random() < 0.2, a = pick([0, 1, 2, 3, 4, 5, 6, 7]) * Math.PI / 4;
         [tl.tx, tl.ty] = level ? [0, 0] : [Math.cos(a), Math.sin(a)];
-        this.text(ARENA.CX, ARENA.CY - 80, level ? 'LEVEL' : 'TILT!', '#ffd700', 1.1, 30);
         Sound.boost();
       }
       const e = Math.min(1, dt * 1.6);
@@ -738,7 +735,7 @@ class Match {
       V.rage = true;
       nug.rage = true;
       nug.abilityCd = 0;
-      this.text(...toWorld(nug.i, S / 2, 150), 'NUGGET IS FURIOUS!', '#ffd700', 2, 32);
+      this.notice('NUGGET IS FURIOUS!', '#ffd700');
       this.shake = Math.max(this.shake, 8);
       Sound.fx('warn');
     }
@@ -747,7 +744,7 @@ class Match {
     D.t -= dt;
     if (D.state === 'open' && D.t <= 0) {
       D.state = 'warn'; D.t = DK.warn;
-      this.text(...toWorld(nug.i, S / 2, 120), 'CAVE GATE CLOSING!', '#ffd700', DK.warn, 26);
+      this.notice('CAVE GATE CLOSING!', '#ffd700');
       this.tip('door', ...toWorld(nug.i, S / 2, 70), 60, 'CAVE GATE', 'An iron portcullis slams down in front of Nugget now and then: his core is sealed until it lifts again. Hit him while it\'s up!', '#ffd700');
       Sound.fx('warn');
     } else if (D.state === 'warn' && D.t <= 0) {
@@ -759,7 +756,7 @@ class Match {
       Sound.fx('land');
     } else if (D.state === 'opening' && D.t <= 0) {
       D.state = 'open'; D.t = DK.every[d] * (V.rage ? 0.85 : 1);
-      this.text(...toWorld(nug.i, S / 2, 120), 'GATE UP!', '#7CFC9A', 1, 24);
+      this.notice('GATE UP!', '#7CFC9A');
     }
     const want = D.state === 'shut' ? 1 : D.state === 'warn' ? 1 - D.t / DK.warn : D.state === 'opening' ? D.t / 0.7 : 0;
     D.k += (want - D.k) * Math.min(1, dt * 12);
@@ -773,7 +770,7 @@ class Match {
       const side = A.src < 2 ? 1 : 3, u = A.src % 2 ? S * 0.68 : S * 0.32;
       [A.x, A.y] = toWorld(side, u, AK.r + 25);
       A.state = 'warn'; A.t = AK.warn; A.r = 0;
-      this.text(A.x, A.y - 40, 'AVALANCHE!', '#ffd700', AK.warn, 26);
+      this.notice('AVALANCHE!', '#ffd700');
       this.tip('avalanche', A.x, A.y, 40, 'COIN AVALANCHE', 'A treasure pile collapses! Bolts crossing the coins slow down and skid.', '#ffd700');
       Sound.fx('warn');
     } else if (A.state === 'warn') {
@@ -824,7 +821,7 @@ class Match {
     const p = this.players[J.owner], foe = p && (p === V.p ? this.players[0] : V.p);
     const prize = p && p.alive && foe ? J.next || pick(JK.prizes) : 'bust';
     J.prize = prize; J.state = 'cool'; J.t = JK.cool; J.flash = 0.6;
-    const show = (s, c) => { this.text(J.x, J.y - 60, s, c, 1.6, 30); this.burst(J.x, J.y, c, 30, 300); };
+    const show = (s, c) => { this.notice(s, c); this.burst(J.x, J.y, c, 30, 300); };
     const shoot = (at, owner, n) => { // n bolts flying out of the machine at at's goal
       for (let k = 0; k < n; k++) {
         const [tx, ty] = toWorld(at.i, rand(CFG.corner + 60, ARENA.S - CFG.corner - 60), 0);
@@ -1145,8 +1142,8 @@ class Match {
           const how = Input.touch && p.ctrl === 'solo' ? 'Tap the ability button' : `Press ${p.ctrl === 'solo' && Input.usingPad ? 'X' : CONTROLS[p.ctrl].abilityKey}`;
           // (local co-op: say whose it is, and keep P2's a row higher so two on one wall don't overlap)
           const coop = this.coop && !this.net, say = coop ? `${this.tag(p)} · ${p.ability.name} ready! ${how}` : `${p.ability.name} ready! ${how}`;
-          this.text(...toWorld(p.i, p.u, coop ? (p.p2 ? 195 : 150) : 64), say, p.ability.color, 1.6, 20); // (co-op: clear of the P1 / P2 tags)
-          if (this.net) this.texts.forEach(t => { if (t.str === say) t.n = 1; }); // (only for this screen)
+          this.notice(say, p.ability.color); // (co-op: clear of the P1 / P2 tags)
+          if (this.net) this.notices.forEach(t => { if (t.str === say) t.n = 1; }); // (only for this screen)
         }
       }
       p.grow = Math.max(0, p.grow - dt);
@@ -1424,7 +1421,6 @@ class Match {
           this.burst(b.x, b.y, a.color, 10, 140);
           n++;
         }
-        if (n) this.text(px, py - 30, 'REWIND!', a.color, 0.9);
         break;
       }
     }
@@ -1730,7 +1726,6 @@ class Match {
           this.tapeStop(taped, i);
           this.wallBounce(b, i, u);
           this.burst(b.x, b.y, ABILITIES.fix.color, 16, 220);
-          this.text(...toWorld(i, u, 45), 'TAPED!', ABILITIES.fix.color, 1, 24);
           Sound.power(taped.human ? 1 : 0.5);
         } else if (inGoal && p && p.alive && !shielded) {
           if (d < 0) b.scoring = i;
@@ -1786,7 +1781,6 @@ class Match {
     const heal = ABILITIES.fix.heal;
     if (this.puppet || p.lives >= p.maxLives) return; // (online: the host's word)
     for (const q of this.teams ? this.players.filter(q => q.alive && q.team === p.team) : [p]) q.lives = Math.min(q.maxLives, q.lives + heal);
-    this.text(...toWorld(i, ARENA.S / 2, 60), `+${heal}`, '#7CFC9A', 1, 30);
   }
 
   unheavy(b) { b.heavy = 0; b.r = CFG.ballRadius; }
@@ -1823,7 +1817,6 @@ class Match {
           b.vx = -s.nx * sp; b.vy = -s.ny * sp; // straight in
           Object.assign(b, { trail: [], curve: null, spin: 0, glitch: false });
           this.burst(nx, ny, ab.color, 12, 160);
-          this.text(nx, ny - 30, 'GLITCH!', ab.color, 0.8);
           Sound.power(this.players[b.owner] && this.players[b.owner].human ? 1 : 0.5);
         }
       }
@@ -1882,7 +1875,6 @@ class Match {
     tr.shot = [b.vx, b.vy]; // (the 3D barrel turns to it)
     tr.flash = 0.2;
     this.burst(b.x, b.y, ABILITIES.turret.color, 16, 260);
-    this.text(b.x, b.y - 20, 'BOOM!', ABILITIES.turret.color, 0.8);
     this.shake = Math.max(this.shake, 4);
     Sound.smash(q.human ? 1 : 0.45);
   }
@@ -1962,30 +1954,27 @@ class Match {
       Sound.smash(p.human ? 1 : 0.45);
       this.shake = Math.max(this.shake, 5);
       this.burst(b.x, b.y, '#ffb347', 16, 260);
-      this.text(b.x, b.y - 20, 'SMASH!', '#ffb347', 0.8);
     }
     sp = Math.min(this.speedCap() * (smash ? [1, 1.08, 1.15][this.difficulty] : 1), sp); // (a smash may beat the cap a little, not on Rookie)
     if (release && p.grabShot) { // Magna's Magnet Grab: what she caught fires out faster than a bolt may usually go
       const k = ABILITIES.grab.shot;
       sp = Math.max(sp, this.speedCap()) * k;
       b.fast = k;
-      this.text(b.x, b.y - 20, 'MAGNET SHOT!', ABILITIES.grab.color, 0.8);
     }
     if (this.duel) Object.assign(this.duel, { hits: this.duel.hits + 1, last: Math.round(sp), lastBy: p.i, lastSmash: smash });
     b.curve = null;
     if (p.goldT > 0) { // Gold Rush: every hit for a while is Overclocked
       b.fire = true;
       sp *= 1.5;
-      this.text(b.x, b.y - 20, 'GOLD!', '#ffd700', 0.8);
       this.burst(b.x, b.y, '#ffd700', 16, 240);
     }
     if (p.armed) { // a "next hit" ability fires now
-      const ab = p.ability, say = t => { this.text(b.x, b.y - 20, t, ab.color, 0.9); this.burst(b.x, b.y, ab.color, 16, 220); };
+      const ab = p.ability, fired = () => this.burst(b.x, b.y, ab.color, 16, 220);
       switch (p.char.ability) {
-        case 'curve': b.curve = { home: true, w: 1, t: ab.dur, target: null }; say('CURVE!'); break; // see homeTurn
-        case 'static': b.charged = b.volt = true; sp *= ab.boost; b.fast = ab.boost; say('LIGHTNING!'); break; // see ballEffects
-        case 'glitch': b.glitch = true; say('GLITCH!'); break;
-        case 'wrecker': b.heavy = ab.dur; b.r = ab.r; b.wreck = true; sp *= ab.boost; b.fast = ab.boost; say('WRECKING BALL!'); this.shake = Math.max(this.shake, 6); break;
+        case 'curve': b.curve = { home: true, w: 1, t: ab.dur, target: null }; fired(); break; // see homeTurn
+        case 'static': b.charged = b.volt = true; sp *= ab.boost; b.fast = ab.boost; fired(); break; // see ballEffects
+        case 'glitch': b.glitch = true; fired(); break;
+        case 'wrecker': b.heavy = ab.dur; b.r = ab.r; b.wreck = true; sp *= ab.boost; b.fast = ab.boost; fired(); this.shake = Math.max(this.shake, 6); break;
       }
     }
     // a sled moving as it hits puts spin on the bolt, which curves it a little (a Curve Ball does its own thing)
@@ -2054,7 +2043,6 @@ class Match {
     this.rings.push({ x: ox, y: oy, r: 10, max: 140, color: ab.color }, { x: b.x, y: b.y, r: 10, max: 140, color: ab.color });
     this.burst(ox, oy, ab.color, 22, 260);
     this.burst(b.x, b.y, ab.color, 22, 260);
-    this.text(b.x, b.y - 30, 'WARPED!', ab.color, 1, 26);
     this.shake = Math.max(this.shake, 6);
     Sound.power();
     return true;
@@ -2082,7 +2070,6 @@ class Match {
     if (--h.left <= 0) p.heart = null;
     this.rings.push({ x: b.x, y: b.y, r: 10, max: 150, color: ab.color });
     this.burst(b.x, b.y, ab.color, 26, 280);
-    this.text(b.x, b.y - 30, 'BOUNCED!', ab.color, 1, 26);
     this.shake = Math.max(this.shake, 5);
     Sound.power();
     return true;
@@ -2091,15 +2078,13 @@ class Match {
   goal(i, b) {
     const p = this.players[i];
     if (this.puppet || !p.alive || this.endTimer > 0) return; // the match is already decided
-    // where it crossed the goal line (the view strikes lightning from there into the power core, see Render3D.cores)
+    // where it crossed the goal line (the gate ripples there, see Render3D.animateCores)
     p.hit = { u: clamp(toLocal(i, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner), t: this.time };
     if (this.vault) { // no lives in the vault: a bolt in your goal costs time
       this.vault.time = Math.max(0.01, this.vault.time - VAULT.penalty);
       p.lifeFlash = 0.5;
       this.shake = Math.max(this.shake, 8);
       Sound.goal();
-      const [gx, gy] = toWorld(i, clamp(toLocal(i, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner), 40);
-      this.text(gx, gy, `-${VAULT.penalty}s`, '#ff5d73', 1.2, 28);
       return;
     }
     let dmg = b.fire || b.wreck ? 2 : 1; // (Overclocked, or a Wrecking Ball)
@@ -2114,17 +2099,11 @@ class Match {
     const [gx, gy] = toWorld(i, clamp(toLocal(i, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner), 30);
     this.burst(gx, gy, p.char.color, 26, 320);
     this.rings.push({ x: gx, y: gy, r: 10, max: 150, color: p.char.color });
-    // a big pop-up so nobody misses it: how many lives, in the bot's color, and who scored
+    // (no words over the field: lightning strikes the battery, see Render3D.animateStrike)
     const by = b.owner >= 0 && b.owner !== i ? this.players[b.owner] : null;
     for (const q of team) { q.ouch = 1.1; q.joy = 0; }
     if (by && !this.sameTeam(by.i, i)) by.joy = 1.6;
     else if (!by && b.owner !== i && this.boss && this.boss.p) this.boss.p.joy = 1.6; // (Rustbeard laughs at his goals)
-    const [qx, qy] = toWorld(i, toLocal(i, gx, gy)[0], 130); // (a little out from the goal, clear of the edge)
-    // (it replaces an earlier pop-up at this goal, and clears the small texts round it, so they don't pile up)
-    this.pops = this.pops.filter(q => Math.hypot(q.x - qx, q.y - qy) > 200);
-    this.texts = this.texts.filter(t => t.size >= 28 || Math.hypot(t.x - qx, t.y - qy) > 170);
-    this.pops.push({ x: qx, y: qy, str: dmg ? `-${dmg}` : 'SAVED!', color: p.char.color,
-      sub: by ? `${by.char.name} hit the core!` : this.boss ? `${this.boss.def.short || 'The boss'} hit the core!` : 'Zapped its own core!', t: 1.5, max: 1.5 });
     // your bot talks: it scored on a rival, or it was hit (worried when it's nearly out); KOs speak in eliminate
     if (p.lives > 0 && by && by.ctrl && !this.sameTeam(by.i, i)) Sound.say('score', this.voice(by));
     else if (p.lives > 0 && p.ctrl) Sound.say(p.lives <= 2 ? 'low' : 'hurt', this.voice(p));
@@ -2145,7 +2124,7 @@ class Match {
     else if (!p.ctrl && this.teams && this.players.some(q => q.ctrl && q.team === p.team)) Sound.say('ally');
     this.shake = 14;
     const [x, y] = toWorld(p.i, p.half ? p.u : ARENA.S / 2, 70);
-    this.text(x, y, 'KNOCKED OUT!', '#ffffff', 1.4);
+    this.notice(`${this.tag(p)} ${p.human ? 'ARE' : 'IS'} OUT!`.toUpperCase(), p.char.color);
     this.burst(x, y, p.char.color, 40, 380);
     if (this.boss) {
       // a boss fight goes on until the boss breaks or every bot is scrapped
@@ -2153,7 +2132,7 @@ class Match {
         this.endPlay();
         this.rankBoss();
         this.bossWon = true;
-        this.text(ARENA.CX, ARENA.CY - 110, `${this.boss.def.name} WINS`, this.boss.def.color, 2.5, 34);
+        this.title(`${this.boss.def.name} WINS`, this.boss.def.color, 2.5, 34, -110);
         this.endTimer = 3;
       } else if (p.human) this.humanOut = true;
       return;
@@ -2188,7 +2167,7 @@ class Match {
   // ---------- victory moment ----------
 
   static VICTORY_ARRIVE = 1.15; // seconds until the winner reaches the middle
-  static TEXTS_MAX = 4; // floating texts showing at once (see text)
+  static NOTICES_MAX = 4; // news cards showing at once (see notice)
 
   updateVictory(dt) {
     const before = this.victoryT;
@@ -2297,10 +2276,8 @@ class Match {
       const type = pick(this.powerupTypes()), [x, y] = this.powerupSpot();
       this.lastPowerAt = [x, y];
       this.powerups.push({ type, x, y, life: CFG.powerupLife, t: 0 });
-      if (!this.cubeTip && !this.demo && this.players.some(q => q.human)) { // the first cube: how to get one
-        this.cubeTip = true;
-        UI.say('Power cube! Hit it with a bolt to get its power');
-      }
+      const def = POWERUPS[type]; // (the first of each kind: rings on the floor; its card stays while it's there, see UI.drawNoticeFeed)
+      if (!this.demo) this.tip('power:' + type, x, y, 0, def.label.toUpperCase(), `Hit it with a bolt to get it: ${def.what}`, def.color);
     }
     for (let k = this.powerups.length - 1; k >= 0; k--) {
       const pu = this.powerups[k];
@@ -2322,7 +2299,7 @@ class Match {
             b.carry = pu.type;
             this.burst(pu.x, pu.y, POWERUPS[pu.type].color, 12, 160);
             Sound.click();
-            if (!this.carryTip && !this.demo && this.players.some(q => q.human)) { this.carryTip = true; UI.say('That bolt took the cube: hit it to get the power!'); }
+            if (!this.carryTip && !this.demo && this.players.some(q => q.human)) { this.carryTip = true; this.notice('That bolt took the power-up: hit it to get it!', POWERUPS[pu.type].color, 4).n = 1; }
           } else {
             if (b.owner < 0) b.owner = yours; // (and the bolt's yours now)
             this.applyPowerup(pu, b);
@@ -2352,7 +2329,7 @@ class Match {
         p.grabShot = false; // (a cube's magnet: its bolts don't fire out fast like Magna's)
         if (p.human && !this.magnetTip) {
           this.magnetTip = true;
-          UI.say(Input.touch ? 'Magnet! Bolts stick to your sled: tap PUSH to fire them all' : `Magnet! Bolts stick to your sled: press ${Input.usingPad ? 'A' : ctrlLabels(p.ctrl, p.i).push} to fire them all`);
+          this.notice(Input.touch ? 'Bolts stick to your sled: tap PUSH to fire them all' : `Bolts stick to your sled: press ${Input.usingPad ? 'A' : ctrlLabels(p.ctrl, p.i).push} to fire them all`, def.color, 5).n = 1;
         }
         break;
       case 'charge': // the ability's ready at once; already charged (or its hit still to come), it can be used twice in a row
@@ -2400,17 +2377,13 @@ class Match {
       g.r += 700 * dt;
       if (g.r >= g.max) this.rings.splice(k, 1);
     }
-    for (const list of [this.callouts, this.zaps, this.tips]) {
+    for (const t of this.tips) { // (a pulse on the floor where the hazard is)
+      if (t.life > t.max - 3 && (t.ping = (t.ping || 0) - dt) <= 0) { t.ping = 0.9; this.rings.push({ x: t.x, y: t.y, r: 10, max: 110, color: t.color, n: 1 }); }
+    }
+    for (const list of [this.callouts, this.zaps, this.tips, this.notices, this.titles]) {
       for (let k = list.length - 1; k >= 0; k--) if ((list[k].life -= dt) <= 0) list.splice(k, 1);
     }
     for (const b of this.balls) if (b.slowT > 0) b.slowT -= dt;
-    for (let k = this.pops.length - 1; k >= 0; k--) if ((this.pops[k].t -= dt) <= 0) this.pops.splice(k, 1);
-    for (let k = this.texts.length - 1; k >= 0; k--) {
-      const t = this.texts[k];
-      t.life -= dt;
-      t.y -= 30 * dt;
-      if (t.life <= 0) this.texts.splice(k, 1);
-    }
   }
 
   burst(x, y, color, n, spd) {
@@ -2465,30 +2438,17 @@ class Match {
     return false;
   }
 
-  // A floating text (x, y in the arena, size: its height in px). Kept from piling up: the same text again nearby just
-  // refreshes the one showing; one that would overlap another is stacked above it; small ones aren't put next to a
-  // big core-hit pop-up; and at most TEXTS_MAX show at once (the oldest smaller ones make way).
-  text(x, y, str, color, life = 1, size = 22) {
-    // (sizes in arena units: the 3D camera looks down at an angle, so the floor's depth is squashed on screen: a
-    // text needs nearly twice its height of floor to clear the next one)
-    const T = this.texts, w = s => Math.max(30, s.str.length * s.size * 0.62), h = s => s.size * 1.9;
-    const same = T.find(t => t.str === str && t.max - t.life < 0.6 && Math.hypot(t.x - x, t.y - y) < 140);
-    if (same) { same.life = same.max = Math.max(same.life, life); same.color = color; return; }
-    if (size < 28 && this.pops.some(p => p.max - p.t < 1 && Math.hypot(p.x - x, p.y - y) < 170)) return; // (the pop-up says it)
-    const t = { x, y, str, color, life, max: life, size };
-    for (let k = 0; k < 10; k++) { // stack above whatever it would cover (checking all of them again each time)
-      const o = T.find(q => Math.abs(q.x - t.x) < (w(q) + w(t)) / 2 && Math.abs(q.y - t.y) < (h(q) + h(t)) / 2);
-      if (!o) break;
-      t.y = o.y - (h(o) + h(t)) / 2 - 2;
-    }
-    if (T.length >= Match.TEXTS_MAX) {
-      let drop = -1;
-      T.forEach((q, k) => { if (q.size <= size && (drop < 0 || q.life < T[drop].life)) drop = k; });
-      if (drop < 0) return; // (everything showing matters more)
-      T.splice(drop, 1);
-    }
-    T.push(t);
+  // News of the match (a gust, a boss's next move, somebody knocked out): a small card in the screen's right margin, never
+  // over the field (UI.drawNoticeFeed). The same news again (counters too: CANNON 2/3) updates the card that's showing.
+  notice(str, color, life = 2.6) {
+    const key = str[0] === '"' ? '"' : str.replace(/[^A-Za-z]+/g, ''), k = this.notices.findIndex(n => n.key === key);
+    const t = { key, str, color, life, max: life };
+    if (k >= 0) { t.old = 1; this.notices[k] = t; } else this.notices.push(t);
+    if (this.notices.length > Match.NOTICES_MAX) this.notices.shift();
+    return t; // (.n = 1: only for this screen, not sent to the others online)
   }
+  // Big words across the arena, dy below its middle: only for moments nobody's playing (a boss's entrance, the end).
+  title(str, color, life, size, dy) { this.titles.push({ str, color, life, max: life, size, dy }); }
 
   // ---------- drawing ----------
 
@@ -2550,38 +2510,11 @@ class Match {
       } else ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
     }
     ctx.globalAlpha = 1;
-    if (all) { this.drawHealthBars(ctx, (x, y) => [x, y]); this.drawPops(ctx, (x, y) => [x, y]); this.drawOverlay(ctx); this.drawTips(ctx, (x, y) => [x, y - 30]); }
+    if (all) { this.drawHealthBars(ctx, (x, y) => [x, y]); this.drawOverlay(ctx); }
     ctx.restore();
     if (all) this.drawCountdown(ctx);
   }
 
-  // Floating text and pop-ups. place maps an arena point to where it shows (the 3D view projects it to the screen).
-  // callouts: the pop-up boxes (the 3D view shows those on the bots' pillar displays instead).
-  // The goal pop-ups: a big "-1" in the scored-on bot's color that slams in and rises, and who scored under it.
-  // (place: arena point and height -> screen point)
-  drawPops(ctx, place) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    for (const p of this.pops) {
-      const age = p.max - p.t, [x, y] = place(p.x, p.y, 60 + age * 50);
-      const s = age < 0.15 ? 0.6 + age / 0.15 * 0.8 : Math.max(1, 1.4 - (age - 0.15) * 2);
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, p.t * 2.5);
-      ctx.translate(x, y - age * 30);
-      ctx.scale(s, s);
-      ctx.font = '58px Bungee, system-ui, sans-serif';
-      ctx.lineWidth = 10; ctx.strokeStyle = '#10142e'; ctx.strokeText(p.str, 0, 0);
-      ctx.fillStyle = p.color; ctx.fillText(p.str, 0, 0);
-      ctx.font = 'bold 18px system-ui, sans-serif';
-      ctx.lineWidth = 5; ctx.strokeText(p.sub, 0, 42);
-      ctx.fillStyle = '#ffffff'; ctx.fillText(p.sub, 0, 42);
-      ctx.restore();
-    }
-  }
-
-  // The hazard explainer tags (see tip): a card standing over the hazard on a short stem, its name in the hazard's
-  // colour and a line or two on what it does. It pops in, then fades. (place: arena point and height -> screen point)
   // The test duel's speed readout (left middle): the fastest bolt on the field now, against the cap;
   // the last hit's speed and who made it; the top speed so far; and every goal's speed, per side.
   drawDuel(ctx, flat = false) {
@@ -2610,57 +2543,6 @@ class Match {
       ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.textAlign = 'right'; ctx.fillText(b, x + w - 14, y + 16 + k * 22);
     });
     ctx.restore();
-  }
-
-  // Several at once (a boss changing course, then docking, before the first card's gone): a card that would cover
-  // another moves up above it (below it when there's no room above), and the stems are all drawn under the cards,
-  // so a stem passes behind a card that's between it and its hazard. A card never rises under the HUD up top (the
-  // vault's keeper bar across the middle, the boss's card top left, the clock): it goes below its spot instead.
-  drawTips(ctx, place) {
-    const cards = [], w = 248;
-    const top = x => this.keeper ? (x + w > W / 2 - 270 && x < W / 2 + 270 ? 90 : 8)
-      : this.boss ? (x < 300 ? 74 : 8) : (x + w > W / 2 - 70 && x < W / 2 + 70 ? 76 : 8);
-    for (const c of this.tips) {
-      const [ax, ay] = place(c.x, c.y, c.h), age = c.max - c.life;
-      ctx.font = '14px system-ui, sans-serif';
-      const lines = [];
-      for (const word of c.info.split(' ')) {
-        const next = lines.length ? lines[lines.length - 1] + ' ' + word : word;
-        if (!lines.length) lines.push(word);
-        else if (ctx.measureText(next).width > w - 28) lines.push(word);
-        else lines[lines.length - 1] = next;
-      }
-      const h = 36 + lines.length * 18, x = clamp(ax - w / 2, -SCREEN.ex + 8, W + SCREEN.ex - w - 8);
-      const over = yy => cards.find(o => x < o.x + w + 6 && o.x < x + w + 6 && yy < o.y + o.h + 6 && o.y < yy + h + 6);
-      const t0 = top(x);
-      let y = ay - 34 - h;
-      if (y < t0) y = ay + 34;
-      for (let o = over(y), n = 0; o && n < 8; o = over(y), n++) y = o.y - h - 8 >= t0 ? o.y - h - 8 : o.y + o.h + 8;
-      cards.push({ c, ax, ay, x, y, h, lines, pop: age < 0.18 ? 0.7 + age / 0.18 * 0.3 : 1, alpha: Math.min(1, c.life * 1.5, age * 6) });
-    }
-    const show = (k, draw) => { // (each card pops in and fades out around its hazard's spot)
-      ctx.save();
-      ctx.globalAlpha = k.alpha;
-      ctx.translate(k.ax, k.ay); ctx.scale(k.pop, k.pop); ctx.translate(-k.ax, -k.ay);
-      draw(k);
-      ctx.restore();
-    };
-    for (const k of cards) show(k, ({ c, ax, ay, y, h }) => { // the stem down (or up) to the hazard
-      ctx.strokeStyle = c.color; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(ax, y > ay ? y : y + h); ctx.lineTo(ax, y > ay ? ay + 5 : ay - 5); ctx.stroke();
-      ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.fill();
-    });
-    for (const k of cards) show(k, ({ c, x, y, h, lines }) => {
-      ctx.fillStyle = 'rgba(12,15,35,0.9)';
-      roundRect(ctx, x, y, w, h, 10); ctx.fill();
-      ctx.strokeStyle = c.color; ctx.lineWidth = 2;
-      roundRect(ctx, x, y, w, h, 10); ctx.stroke();
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 16px system-ui, sans-serif'; ctx.fillStyle = c.color;
-      ctx.fillText(c.title, x + 14, y + 18);
-      ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = '#ffffff';
-      lines.forEach((l, n) => ctx.fillText(l, x + 14, y + 40 + n * 18));
-    });
   }
 
   // Rookie only: bolts heading for a human's goal (arriving within TT seconds, inside the goal mouth) get a ring on
@@ -2799,18 +2681,15 @@ class Match {
   drawOverlay(ctx, place = (x, y) => [x, y], callouts = true) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const t of this.texts) {
-      const [x, y] = place(t.x, t.y);
+    for (const t of this.titles) {
+      const [x, y] = place(ARENA.CX, ARENA.CY + t.dy);
       ctx.globalAlpha = Math.min(1, t.life / t.max * 2);
-      ctx.save();
-      ctx.translate(x, y);
       ctx.font = `bold ${t.size}px system-ui, sans-serif`;
       ctx.lineWidth = 4 + t.size / 12;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-      ctx.strokeText(t.str, 0, 0);
+      ctx.strokeText(t.str, x, y);
       ctx.fillStyle = t.color;
-      ctx.fillText(t.str, 0, 0);
-      ctx.restore();
+      ctx.fillText(t.str, x, y);
     }
     ctx.globalAlpha = 1;
     if (callouts) for (const c of this.callouts) this.drawCallout(ctx, c, place);
@@ -3744,19 +3623,6 @@ class Match {
     ctx.stroke();
     drawPowerIcon(ctx, pu.type, 0, 0, r * 0.95);
     ctx.restore();
-    // its name underneath, so you know what you're aiming at
-    ctx.font = 'bold 14px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-    ctx.strokeText(def.label.toUpperCase(), pu.x, y + r * 1.1 + 14);
-    ctx.fillStyle = def.color;
-    ctx.fillText(def.label.toUpperCase(), pu.x, y + r * 1.1 + 14);
-    ctx.font = 'bold 11px system-ui, sans-serif'; // ...and what it does
-    ctx.lineWidth = 3;
-    ctx.strokeText(def.info, pu.x, y + r * 1.1 + 30);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(def.info, pu.x, y + r * 1.1 + 30);
+    ctx.globalAlpha = 1;
   }
 }

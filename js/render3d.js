@@ -1,7 +1,7 @@
 // Real 3D view of a match (the 'Full 3D' camera), built with three.js. The game itself stays 2D: the match's
 // flat floor drawing (floor, goals, hazards, trails, particles, crates) is the texture of the 3D floor, and the
 // things that stand up (walls, pillars, sleds with their bots, bolts) are 3D models placed from the match every
-// frame. Floating text and pop-ups are drawn on top in 2D at their projected spots.
+// frame. Nothing is written over the field in play: the news goes in the screen's margins (UI.drawNoticeFeed, drawCalloutFeed).
 // Without WebGL or three.js the game falls back to the flat view.
 
 const mat3 = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2, ...o });
@@ -463,14 +463,18 @@ const Render3D = {
   // Ask for a stage's world (models and surfaces); true once it's all in. Without 3D there's nothing to wait for.
   need(stage) {
     if (!this.ok || this.lost || !this.renderer || !THREE.GLTFLoader) return true;
-    const w = this.WORLDS[stage && stage.theme];
+    const w = this.WORLDS[stage && stage.theme], pk = this.pickupKey(stage && stage.theme);
+    this.loadModel(pk, pk.replace(':', '/'));
     if (w) {
       for (const k of w[0]) this.loadModel(k, this.MODELS[k]);
       for (const t of w[1]) this.surface(t);
     }
-    return (!w || w[0].every(k => this.models[k] || this.modelFailed[k])) && (this.texDone || 0) >= (this.texAsked || 0);
+    return [...(w ? w[0] : []), pk].every(k => this.models[k] || this.modelFailed[k]) && (this.texDone || 0) >= (this.texAsked || 0);
   },
   modelAsked: {}, modelFailed: {},
+  // An arena's own power-ups (models/pickups/<theme>); the ones without any borrow the Sky Shipyard's.
+  PICKUP_THEMES: ['yard', 'jungle', 'ice', 'lava', 'pirate', 'storm', 'space', 'egypt', 'neon', 'garden', 'mirror', 'scrap', 'toybox', 'gold', 'king'],
+  pickupKey(theme) { return 'pickups:' + (this.PICKUP_THEMES.includes(theme) ? theme : 'yard'); },
   loadModels() {
     if (this.modelsAsked || !THREE.GLTFLoader) return;
     this.modelsAsked = true;
@@ -505,7 +509,7 @@ const Render3D = {
     this.modelAsked[key] = true;
     const fin = () => {
       if (done) done();
-      else if (this.match && this.match.stage && (this.WORLDS[this.match.stage.theme] || [[]])[0].includes(key)) this.match = null;
+      else if (this.match && this.match.stage && ((this.WORLDS[this.match.stage.theme] || [[]])[0].includes(key) || key === this.pickupKey(this.match.stage.theme))) this.match = null;
     };
     this.loader();
     {
@@ -2233,7 +2237,7 @@ const Render3D = {
         const c = P.crown;
         if (!E.crowned) {
           E.crowned = { t: 0, from: c.position.clone(), s0: c.scale.x, r0: c.rotation.y };
-          m.text(ARENA.CX, ARENA.CY - 150, 'ALL HAIL THE NEW KING!', '#ffd700', 4, 34);
+          m.title('ALL HAIL THE NEW KING!', '#ffd700', 4, 34, -150);
         }
         const cr = E.crowned, k = Math.min(1, (cr.t += dt) / 0.9), e = k * k * (3 - 2 * k);
         const top = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, P.v5 ? 66 : 38, 0)); // (sitting on its head; the scrap crown is measured from its lower rim)
@@ -2590,12 +2594,9 @@ const Render3D = {
     r.render(this.scene, this.camera);
     ctx.drawImage(r.domElement, -ex, 0, W + 2 * ex, H);
     if (this.cinematic) return; // (the title's match: just the picture)
-    this.drawCrateLabels(ctx, m);
     m.fpBar = this.fpP; // (first person: your bar can't float over your own head)
     if (!(m.cine > 0)) m.drawHealthBars(ctx, (x, y, h) => this.toScreen(x, y, h));
-    m.drawPops(ctx, (x, y, h) => this.toScreen(x, y, h));
     m.drawOverlay(ctx, (x, y) => this.toScreen(x, y, 40), false); // pop-ups: the pillar displays, or the HUD's feed (UI.drawCalloutFeed)
-    m.drawTips(ctx, (x, y, h) => this.toScreen(x, y, h));
     m.drawDuel(ctx);
     m.drawCountdown(ctx);
   },
@@ -2962,7 +2963,7 @@ const Render3D = {
       return { g, body, mt, bp, buoy: true };
     });
     this.junk = [];
-    this.crates = [];
+    this.crates = []; this.crateT = null;
 
     // lava: each pool glows and lights up whatever passes near it
     this.lavaLights = m.lava.map(pool => {
@@ -3071,7 +3072,7 @@ const Render3D = {
   // bolts and pods wait in their pools to be used, the skins stay hidden (keeping their shaders alive).
   prewarm(m) {
     const r = this.renderer, made = [];
-    for (const type of Object.keys(POWERUPS)) { const cr = this.makeCrate(type); this.crates.push(cr); made.push(cr.g); }
+    for (const type of m.powerupTypes()) { const cr = this.makeCrate(type); this.crates.push(cr); made.push(cr.g); }
     for (let k = 0; k < 2; k++) { const o = this.makeBolt(); this.bolts.push(o); made.push(o.g); o.ghost.visible = o.mag.visible = true; made.push(o.ghost, o.mag); }
     if (m.boss) { const j = this.makeJunk(); this.junk.push(j); made.push(j); }
     if (m.boss && m.boss.def.kegs && this.bossParts) { const k = this.makeKeg(); (this.bossParts.kegs = this.bossParts.kegs || []).push(k); made.push(k.g); } // (Rustbeard's)
@@ -4298,25 +4299,64 @@ const Render3D = {
     return g;
   },
 
-  // A power-up crate: a dark box with the power-up's icon on every side, edged in its color.
+  // A power-up (models/pickups/<theme>, tools/blender/pickups.py): the power as something out of this arena's world
+  // (Pw_<theme>_<power>: three acorns, a wind-up key...), its main part in the power's colour (PuMain), hovering over a
+  // stand made for the arena (Pk_<theme>), a glow under it. No label: its first turn in a match gets a card in the margin (Match.tip).
   makeCrate(type) {
-    this.crateTex = this.crateTex || {};
-    if (!this.crateTex[type]) {
-      const c = document.createElement('canvas'), def = POWERUPS[type];
-      c.width = c.height = 128;
-      const g = c.getContext('2d');
-      g.fillStyle = '#1c2133'; g.fillRect(0, 0, 128, 128);
-      g.strokeStyle = def.color; g.lineWidth = 12;
-      g.strokeRect(6, 6, 116, 116);
-      drawPowerIcon(g, type, 64, 64, 40);
-      this.crateTex[type] = new THREE.CanvasTexture(c);
-    }
-    const g = new THREE.Group();
-    const mt = new THREE.MeshStandardMaterial({ map: this.crateTex[type], roughness: 0.5, emissive: POWERUPS[type].color, emissiveIntensity: 0.15 });
-    const box = box3(32, 32, 32, mt);
-    g.add(box, this.halo(POWERUPS[type].color, 90));
+    const m = this.match, key = this.pickupKey(m && m.stage && m.stage.theme), theme = key.split(':')[1], def = POWERUPS[type], g = new THREE.Group(), icon = new THREE.Group(), stand = new THREE.Group();
+    const pw = this.modelPiece(key, `Pw_${theme}_${type}`), pk = this.modelPiece(key, 'Pk_' + theme), P = this.PICKUP;
+    if (pw) {
+      const col = { charge: '#4a63f0', multi: '#2fbf5c', grow: '#2f86f5', turbo: '#0fa3e6' }[type] || def.color; // (deeper than the menus' colours, which the light would wash out)
+      const env = this.metalEnv(), cache = this.powerMats || (this.powerMats = {}), neon = theme === 'neon', lit = new Set();
+      const own = (k, c, o) => cache[k] || ((cache[k] = mat3(c, { envMap: env, envMapIntensity: 0.7, side: THREE.DoubleSide, ...o })).userData.shared = true, cache[k]);
+      pw.traverse(o => {
+        if (!o.isMesh) return;
+        const k = o.material.name.replace(/[._]\d+$/, '');
+        o.material = k === 'PuMain' ? (neon ? own(type + ':neon', new THREE.Color(col).multiplyScalar(0.55), { roughness: 0.5, envMapIntensity: 0.2, emissive: col, emissiveIntensity: 0.6 }) : own(type, col, { roughness: 0.3, metalness: 0.1, emissive: col, emissiveIntensity: 0.3 }))
+          : k === 'PuDark' ? own(k, '#141a30', { roughness: 0.5 }) : k === 'PkFlame' ? own(k, '#ffe27a', { emissive: '#ffc02e', emissiveIntensity: 0.7 })
+          : k === 'PkGlass' ? own(k, '#cfeeff', { roughness: 0.05, transparent: true, opacity: 0.3, depthWrite: false }) : this.jungleMat(o.material);
+        o.castShadow = false; // (or it'd darken its own stand)
+      });
+      this.rideSurface(pw); // (the photo surfaces move with it; small things, so the dark ones a bit brighter than the arena's own, the metals less mirror-like)
+      pw.traverse(o => { const q = o.isMesh && o.material; if (!q || q.userData.shared || !this.JUNGLE_SURFACES[q.name] || lit.has(q)) return; lit.add(q); q.metalness = Math.min(q.metalness, 0.45); const up = neon ? 0 : clamp(1.1 - (q.color.r + q.color.g + q.color.b) * 0.42, theme === 'jungle' ? 0.8 : 0, 1); q.color.multiplyScalar(1 + 0.6 * up); q.emissive.copy(q.color).multiplyScalar(0.2 * up); });
+      pw.scale.multiplyScalar(P.size * (type === 'multi' ? 1.12 : 1)); icon.add(pw); // (three small things: a bit bigger)
+    } else icon.add(box3(24, 24, 24, this.glow(def.color))); // (the model isn't in yet)
+    if (pk) { pk.traverse(o => { if (o.isMesh) o.material = this.jungleMat(o.material); }); pk.scale.multiplyScalar(P.stand); stand.add(pk); }
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(122, 122), this.fxMat('fx_glow', def.color, 0.55)); pool.rotation.x = -Math.PI / 2; pool.position.y = 1; pool.castShadow = false; pool.renderOrder = 2;
+    const halo = this.halo(def.color, 70); halo.material.opacity = 0.22; icon.add(halo); halo.position.z = -8;
+    g.add(stand, pool, icon);
     this.root.add(g);
-    return { g, box, type };
+    return { g, icon, stand, pool, halo, type };
+  },
+  PICKUP: { size: 0.94, stand: 0.94, h: 44, lean: -0.62 }, // (the power's and its stand's size; how high it floats; leaning back to face the camera)
+  // Each frame: they drop in and settle, the power sways over its stand, and flickers before it goes. Taken, the power flies
+  // to the sled that got it while the stand sinks away (its callout says whose).
+  placeCrates(m) {
+    const { CX, CY } = ARENA, P = this.PICKUP, t = m.time, dt = clamp(t - (this.crateT == null ? t : this.crateT), 0, 0.1); this.crateT = t;
+    for (const cr of this.crates) cr.used = false;
+    for (const pu of m.powerups) {
+      let cr = this.crates.find(c => c.pu === pu) || this.crates.find(c => !c.pu && !c.fly && c.type === pu.type);
+      if (!cr) { cr = this.makeCrate(pu.type); this.crates.push(cr); }
+      cr.pu = pu; cr.used = true; cr.at = pu;
+      const k = Math.min(1, pu.t / 0.45), drop = 1 - k * k, bump = pu.t > 0.45 && pu.t < 0.8 ? Math.sin((pu.t - 0.45) / 0.35 * Math.PI) * 0.12 : 0, late = pu.life < 2 ? pu.life / 2 : 1;
+      cr.g.visible = true; cr.g.position.set(pu.x - CX, 0, pu.y - CY);
+      cr.stand.position.y = drop * 190; cr.stand.scale.set(1 + bump, 1 - bump, 1 + bump); cr.stand.visible = true;
+      cr.icon.position.set(0, P.h + drop * 230 + Math.sin(pu.t * 3) * 3, 0); cr.icon.rotation.set(P.lean, Math.sin(pu.t * 1.7) * 0.5, 0);
+      cr.icon.scale.setScalar(1 + 0.04 * Math.sin(pu.t * 5) + bump); cr.icon.visible = late === 1 || Math.floor(pu.life * 8) % 2 === 1;
+      cr.pool.material.opacity = 0.55 * k * late * (0.85 + 0.15 * Math.sin(pu.t * 4));
+    }
+    for (const cr of this.crates) {
+      if (cr.used) continue;
+      if (cr.pu) { // just gone: taken (it flies to its sled) or timed out
+        const c = m.callouts.find(q => q.kind === 'power' && q.key === cr.type && q.max - q.life < 0.35), n = c ? m.players.indexOf(c.p) : -1;
+        cr.pu = null; cr.fly = { t: 0, to: n >= 0 && c.p.alive ? n : -1 };
+      }
+      const F = cr.fly; if (!F) { cr.g.visible = false; continue; }
+      F.t += dt; const k = Math.min(1, F.t / 0.55), s = F.to >= 0 && this.sleds && this.sleds[F.to], e = k * k * (3 - 2 * k);
+      cr.stand.position.y = -30 * k; cr.stand.scale.setScalar(1 - 0.5 * k); cr.pool.material.opacity = 0.5 * (1 - k); cr.icon.visible = !!s;
+      if (s) { cr.icon.position.set((s.g.position.x - cr.g.position.x) * e, P.h + Math.sin(Math.PI * k) * 70, (s.g.position.z - cr.g.position.z) * e); cr.icon.rotation.y += dt * 14; cr.icon.scale.setScalar(1.15 - 0.6 * e); }
+      if (k >= 1) { cr.fly = null; cr.g.visible = false; }
+    }
   },
 
   // A box along side i covering u0..u1 along the side and d0..d1 out from the goal line, h tall.
@@ -4341,8 +4381,8 @@ const Render3D = {
   //  - the goal in front of it is its gate (see makeGate): a hex energy field on the floor flowing into it and a
   //    shimmering curtain along the goal line, in the bot's color, wired to the battery by a tesla conductor at each
   //    end of the goal mouth
-  //  - lightning (a flipbook): the prongs and conductors crackle now and then; a bolt in the goal strikes from where it
-  //    crossed the line down into the battery, the gate ripples, a spray of sparks, lightning along the battery, the
+  //  - lightning (a flipbook): the prongs and conductors crackle now and then; a life lost brings a lightning strike
+  //    down on the battery (animateStrike), the gate ripples, a spray of sparks, lightning along the battery, the
   //    cells flash and the fan kicks
   //  - low: the cells flicker and the light on the deck strobes red; scrapped: it all goes dark, the fan winds down
   CORE: { d: -10, x0: -114, x1: 114, cy: 9.8, cellH: 3.6, cellW: 12, motes: 10, sparks: 26, emblem: [-133, 15] }, // (x0..x1: the tray; cy: its floor)
@@ -4462,10 +4502,66 @@ const Render3D = {
     }
     this.mergeStatic(g, posts); // (both posts: one mesh per material, three draw calls instead of twelve)
     for (const q of posts) q.traverse(k => { if (k.geometry) k.geometry.dispose(); }); // (the parts, now merged)
-    arc(new THREE.Vector3(), new THREE.Vector3(1, 0, 0), 20, 'impact'); // (placed on each hit)
     const gate = this.makeGate(p, g, loc);
-    return { p, g, n, cells, glows, pool, halo, motes, moteP, spray, sprayP, arcs, arcMat, gate, loc, lastHit: p.hit ? p.hit.t : -1,
+    return { p, g, n, cells, glows, strike: this.coreStrike(p, g, n, step, loc), pool, halo, motes, moteP, spray, sprayP, arcs, arcMat, gate, loc, lastHit: p.hit ? p.hit.t : -1,
       fan: o.getObjectByName('Spin_fan'), runeMat, glassMat, spin: 0, color: new THREE.Color(), tmp: new THREE.Color(), cam: new THREE.Vector3() };
+  },
+
+  // A life lost (nothing's written over the field, so this is how you see it): lightning comes down on the battery, in from
+  // behind it so it never crosses the field, onto the cell that goes dark; a flash, a small jolt. A repaired cell lights up white first.
+  STRIKE: { life: 0.45, top: 330, out: 230, w: 11, n: 11, forks: [[4, 5, 1], [7, 4, -1]] }, // (forks: [where on the bolt, points, which way])
+  coreStrike(p, g, n, step, loc) {
+    const K = this.STRIKE, back = Math.sign(loc(ARENA.S / 2, -30, 0).z - loc(ARENA.S / 2, 0, 0).z) || 1; // (away from the arena, in g's space)
+    // ribbons turned to the camera, six points across: a white core in electric blue, fading out at the edges
+    const lines = [K.n, ...K.forks.map(f => f[1])], total = lines.reduce((a, q) => a + q, 0), geo = new THREE.BufferGeometry(), col = [], idx = [];
+    let at = 0;
+    for (const q of lines) {
+      for (let k = 0; k < q; k++) {
+        col.push(0.3, 0.65, 1, 0, 0.35, 0.75, 1, 0.9, 1, 1, 1, 1, 1, 1, 1, 1, 0.35, 0.75, 1, 0.9, 0.3, 0.65, 1, 0);
+        if (k < q - 1) for (let j = 0; j < 5; j++) { const a = (at + k) * 6 + j; idx.push(a, a + 1, a + 6, a + 1, a + 7, a + 6); }
+      }
+      at += q;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(total * 18), 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); geo.setIndex(idx);
+    const bolt = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    bolt.visible = bolt.castShadow = bolt.receiveShadow = false; bolt.frustumCulled = false; bolt.renderOrder = 6;
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.fxTex('fx_glow'), color: '#bfe6ff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); flash.visible = false; flash.renderOrder = 6;
+    g.add(bolt, flash);
+    return { bolt, flash, back, step, lines: lines.map(q => Array.from({ length: q }, () => new THREE.Vector3())), lit: null, t: 0, next: 0, big: 1, heal: 0, from: 0, jolt: 0,
+      at: new THREE.Vector3(), top: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3() };
+  },
+  // Its path, new every few frames: jagged, straightest near the battery, two forks running off it.
+  shapeStrike(D, cam) {
+    const K = this.STRIKE, main = D.lines[0], n = K.n - 1, { a, b, c } = D;
+    main.forEach((q, k) => { const f = k / n, j = k === n || !k ? 0 : 26 * (1 - f * 0.6); q.copy(D.top).lerp(D.at, f); q.x += rand(-j, j); q.y += rand(-j, j) * 0.4; q.z += rand(-j, j) * 0.5; });
+    K.forks.forEach(([from, len, way], i) => D.lines[i + 1].forEach((q, k) => { q.copy(main[from]); q.x += way * k * rand(9, 17); q.y -= k * rand(12, 20); q.z += D.back * k * rand(2, 9); }));
+    const pos = D.bolt.geometry.attributes.position; let v = 0;
+    D.lines.forEach((L, i) => L.forEach((q, k) => {
+      a.copy(L[Math.min(k + 1, L.length - 1)]).sub(L[Math.max(k - 1, 0)]); b.copy(cam).sub(q); c.crossVectors(a, b).normalize();
+      const w = K.w * D.big * (i ? 0.55 * (1 - k / (L.length - 0.5)) : 1 - 0.25 * k / n);
+      for (const o of [-1, -0.36, -0.2, 0.2, 0.36, 1]) pos.setXYZ(v++, q.x + c.x * w * o, q.y + c.y * w * o, q.z + c.z * w * o);
+    }));
+    pos.needsUpdate = true;
+  },
+  animateStrike(c, b, t, dt) {
+    const C = this.CORE, K = this.STRIKE, D = c.strike, lit = c.p.alive ? b.lit : 0, x = k => C.x0 + D.step * (k + 0.5);
+    if (D.lit == null) D.lit = lit; // (joined midway)
+    if (lit < D.lit) {
+      D.t = K.life; D.next = 0; D.jolt = 1; D.big = D.lit - lit > 1 ? 1.35 : 1; D.heal = 0;
+      D.at.set(x(c.p.alive ? lit : (D.lit - 1) / 2), C.cy + C.cellH, 0); D.top.set(D.at.x + rand(-70, 70), K.top, D.back * K.out);
+    } else if (lit > D.lit) { D.heal = 0.5; D.from = D.lit; }
+    D.lit = lit;
+    if (D.heal > 0) { D.heal -= dt; for (let k = D.from; k < lit; k++) c.cells.setColorAt(k, c.tmp.copy(c.color).lerp(this.coreWhite, clamp(D.heal * 2.4, 0, 1))); }
+    const on = D.t > 0; D.bolt.visible = D.flash.visible = on;
+    if (on) {
+      D.t -= dt; const f = clamp(1 - D.t / K.life, 0, 1);
+      if (D.t <= D.next || !D.next) { D.next = D.t - 0.07; this.shapeStrike(D, c.g.worldToLocal(c.cam.copy(this.camera.position))); }
+      D.bolt.material.opacity = f < 0.3 ? 1 : (1 - f) / 0.7 * (0.65 + 0.35 * Math.sin(D.t * 90)); // (it flickers out)
+      const z = (70 + 80 * Math.min(1, f * 5)) * D.big; D.flash.position.copy(D.at); D.flash.scale.set(z, z, 1); D.flash.material.opacity = (1 - f) * (1 - f);
+    }
+    // the block jumps a little in its seat
+    D.jolt = Math.max(0, D.jolt - dt * 4); const j = D.jolt * D.jolt; if (!c.rest) c.rest = c.g.position.clone();
+    c.g.position.set(c.rest.x + j * 1.2 * Math.sin(t * 71), c.rest.y, c.rest.z + j * 1.2 * Math.cos(t * 63));
   },
 
   // A goal's gate, in its power core's group g (loc(u, d, y): a point on the wall in g's space): in the bot's color, a
@@ -4526,6 +4622,7 @@ const Render3D = {
         c.cells.setColorAt(k, col);
         c.glows.setColorAt(k, col.multiplyScalar(0.55));
       }
+      this.animateStrike(c, b, t, dt);
       c.cells.instanceColor.needsUpdate = true; c.glows.instanceColor.needsUpdate = true;
       // the light on the deck: over the lit cells, breathing; low, it strobes red; a hit flashes it
       const span = C.x1 - C.x0, len = span * (live ? b.lit / b.n : 0);
@@ -4553,17 +4650,15 @@ const Render3D = {
       // the fan: humming along while alive, a kick when hit, winding down once it's dead
       c.spin += ((live ? (hit ? 30 : low ? 5 : 12) : 0) - c.spin) * Math.min(1, dt * (live ? 3 : 0.8));
       if (c.fan) c.fan.rotation.y += c.spin * dt; // (it lies flat on the reactor block)
-      // a bolt in the goal: lightning from where it crossed the line into the battery, the gate ripples there, a
-      // spray of sparks, and every other arc fires
+      // a bolt in the goal: the gate ripples where it crossed the line, a spray of sparks there and where the lightning
+      // struck (animateStrike), and the battery's own arcs fire
       const fresh = p.hit && p.hit.t !== c.lastHit;
       if (fresh) {
         c.lastHit = p.hit.t;
-        const im = c.arcs.find(a => a.kind === 'impact'), A = c.loc(p.hit.u, 16, 18);
-        im.A.copy(A); im.B.set(clamp(A.x, C.x0 + 6, C.x1 - 6), C.cy + C.cellH, 0);
-        for (const a of c.arcs) a.on = a.kind === 'big' ? 0.4 : a.kind === 'impact' ? 0.42 : 0.55;
+        for (const a of c.arcs) a.on = a.kind === 'big' ? 0.4 : 0.55;
         const R = c.gate.ripple; R.position.copy(c.loc(p.hit.u, 2, 3)); c.gate.rip = 1;
         for (let k = 0; k < c.spray.length; k++) { // sparks fly up off the line, and some out of the battery
-          const s = c.spray[k], fromCore = k % 3 === 0, P = fromCore ? im.B : R.position;
+          const s = c.spray[k], P = c.strike.t > 0 && k % 2 ? c.strike.at : R.position;
           Object.assign(s, { x: P.x + rand(-4, 4), y: P.y + 1, z: P.z, vx: rand(-70, 70), vy: rand(40, 120), vz: rand(-50, 50), life: rand(0.35, 0.7) });
         }
       }
@@ -4596,7 +4691,7 @@ const Render3D = {
       for (const a of c.arcs) {
         const rate = a.kind === 'prong' ? (low ? 2.2 : 0.35) : a.kind === 'feed' ? (low ? 1.4 : 0.45) : 0;
         if (live && rate && a.on <= 0 && dt > 0 && Math.random() < dt * rate) a.on = rand(0.12, 0.3);
-        a.on = live || a.kind === 'big' || a.kind === 'impact' ? a.on - dt : 0;
+        a.on = live || a.kind === 'big' ? a.on - dt : 0;
         const on = a.on > 0;
         a.mesh.visible = on;
         if (!on) continue;
@@ -4607,8 +4702,7 @@ const Render3D = {
   },
 
   // A lightning bolt in group g from A to B, wide across: a quad showing one of fx_arc's 8 frames (frame(k)),
-  // stretched from A to B and turned about that line to face the camera (face(cam), cam in g's space). A and B can
-  // move (the impact bolt's are set on each hit). mat: shared by a core's bolts (one color).
+  // stretched from A to B and turned about that line to face the camera (face(cam), cam in g's space). mat: shared by a core's bolts (one color).
   makeArc(g, A, B, wide, mat) {
     const geo = new THREE.PlaneGeometry(1, 1), uv = geo.attributes.uv;
     const mesh = new THREE.Mesh(geo, mat);
@@ -7657,42 +7751,8 @@ const Render3D = {
       mesh.visible = !!j && !j.hide;
       if (j) { mesh.position.set(j.x - CX, 22 + j.h, j.y - CY); mesh.rotation.y = j.rot || 0; }
     });
-    // power-up crates: spinning and bobbing, popping in when they appear and blinking before they vanish
-    for (const cr of this.crates) cr.used = false;
-    for (const pu of m.powerups) {
-      let cr = this.crates.find(c2 => c2.pu === pu) || this.crates.find(c2 => !c2.pu && c2.type === pu.type);
-      if (!cr) { cr = this.makeCrate(pu.type); this.crates.push(cr); }
-      cr.pu = pu;
-      cr.used = true;
-      cr.g.visible = !(pu.life < 2 && Math.floor(pu.life * 8) % 2 === 0);
-      cr.g.position.set(pu.x - CX, 22 + Math.sin(pu.t * 4) * 3, pu.y - CY); // (low, at the bolts' height: what you see touch it gets it)
-      cr.box.rotation.set(0.35, pu.t * 1.6, 0.2);
-      cr.g.scale.setScalar(Math.min(1, pu.t * 4));
-    }
-    for (const cr of this.crates) if (!cr.used) { cr.pu = null; cr.g.visible = false; }
+    this.placeCrates(m);
     m.sky.forEach((h, k) => h.place3d(this, this.skyParts[k]));
-  },
-
-  // Each crate's name under it, in 2D at its projected spot, and what it does on a dark tag below.
-  drawCrateLabels(ctx, m) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const pu of m.powerups) {
-      if (pu.life < 2 && Math.floor(pu.life * 8) % 2 === 0) continue;
-      const def = POWERUPS[pu.type], [x, y] = this.toScreen(pu.x, pu.y + 28, 0), name = def.label.toUpperCase();
-      ctx.font = 'bold 15px system-ui, sans-serif';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-      ctx.strokeText(name, x, y);
-      ctx.fillStyle = def.color;
-      ctx.fillText(name, x, y);
-      ctx.font = 'bold 12px system-ui, sans-serif';
-      const tw = ctx.measureText(def.info).width + 14;
-      ctx.fillStyle = 'rgba(8,10,24,0.72)';
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - tw / 2, y + 10, tw, 18, 9) : ctx.rect(x - tw / 2, y + 10, tw, 18); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(def.info, x, y + 19.5);
-    }
   },
 
   // The bots' abilities, so everyone can see them (Match.abilityState): while one's on, a glowing ring circles the
