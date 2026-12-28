@@ -223,8 +223,8 @@ const ABILITIES = {
   heart:   { name: 'Heart Shield', color: '#ff8fc8', cd: 32, dur: 6, blocks: 2, info: 'Bounces 2 bolts back at whoever hit them', you: 'The next 2 bolts at your core bounce back at whoever hit them' },
   // grab: the bolts she catches fire out `shot` times faster (with a push, or all at once when it runs out)
   grab:    { name: 'Magnet Grab', color: '#ff5d8f', cd: 8, dur: 5, shot: 1.5, info: 'Catch bolts for 5s, then fire them out fast', you: 'Catch bolts for 5s, then push to fire them all out fast' },
-  // fix: tapes over the goal for `dur` seconds: a bolt that comes at it bounces off, and catching one repairs `heal` lives
-  fix:     { name: 'Duct Tape',  color: '#2dd4bf', cd: 36, dur: 5, heal: 1, info: 'Tapes over your core: stop a bolt with it to repair 1 life', you: 'For 5s tape covers your core: the bolt it stops repairs 1 life' },
+  // fix: tapes over the goal for `dur` seconds: the first bolt that comes at it bounces off, repairs `heal` lives and uses it up
+  fix:     { name: 'Duct Tape',  color: '#2dd4bf', cd: 36, dur: 5, heal: 1, info: 'Stops 1 bolt at your core within 5s and repairs 1 life', you: 'Tape stops 1 bolt within 5s and repairs 1 life' },
   // brake: every bolt coming at you in your half hangs for `stop` seconds, then flies back at whoever hit it
   // (at `back` of its speed, never slower than the usual minimum)
   brake:   { name: 'Rewind', color: '#818cf8', cd: 9, stop: 0.35, back: 1, info: 'Sends every bolt coming at you back at its hitter', you: 'Every bolt coming at you flies back at whoever hit it' },
