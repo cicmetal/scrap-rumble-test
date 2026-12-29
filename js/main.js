@@ -16,6 +16,7 @@ const game = {
 
   toSelect(mode = 'quick') {
     this.mode = mode;
+    this.cupSwap = false;
     this.cursor = Math.max(0, CHARACTERS.findIndex(c => c.id === Save.data.selected));
     // Local co-op: everyone picks at once on one screen. Each player is a device (see CONTROLS: kb1 the W A S D
     // side of the keyboard, kb2 the arrows, pad0..3 a controller each) with a slot { dev, cur, ready }: player 1
@@ -113,7 +114,8 @@ const game = {
     }
     sd.selected = c.id;
     Save.write();
-    if (this.mode === 'cup') this.startCup();
+    if (this.cupSwap) this.swapCupBot(c.id);
+    else if (this.mode === 'cup') this.startCup();
     else if (['vault', 'neon', 'duel', 'camtest', 'bosstest', 'training'].includes(this.mode)) this.rematch(); // (CHANGE BOT from their results)
     else this.startVS();
   },
@@ -226,6 +228,7 @@ const game = {
   },
   // BACK on the bot select: to the difficulty screen it came from, else the title
   selectBack() {
+    if (this.cupSwap) { this.cupSwap = false; this.state = 'cup'; return; }
     if (this.fromDifficulty && (this.mode === 'cup' || this.mode === 'quick') && !this.p2Turn) this.toDifficulty(this.mode);
     else this.toTitle();
   },
@@ -243,6 +246,27 @@ const game = {
     this.mode = 'cup';
     this.state = 'cup';
     this.giveUpT = 0;
+  },
+
+  // CHANGE BOT on the cup's screen: pick another bot and go on where you were, with your points. If a rival drives the
+  // one you want, it takes over your old one (with its own points).
+  changeCupBot() {
+    const id = Save.data.cup.bot;
+    this.giveUpT = 0;
+    this.toSelect('cup');
+    this.cupSwap = true;
+    this.cursor = Math.max(0, CHARACTERS.findIndex(c => c.id === id));
+  },
+  swapCupBot(id) {
+    const c = Save.data.cup, old = c.bot, k = c.rivals.indexOf(id);
+    if (id !== old) {
+      const mine = c.pts[old], theirs = c.pts[id];
+      if (k >= 0) { c.rivals[k] = old; c.pts[old] = theirs; } else delete c.pts[old];
+      c.pts[id] = mine; c.bot = id;
+      Save.write();
+    }
+    this.cupSwap = false;
+    this.state = 'cup';
   },
 
   playStage() {
@@ -837,6 +861,7 @@ Input.onKey = code => {
     case 'cup':
       if (game.vaultUnlock) { if (confirm || code === 'Escape') game.vaultUnlock = null; break; } // (the bonus stage's unlock panel)
       if (confirm) game.playStage();
+      else if (code === 'KeyC') game.changeCupBot();
       else if (code === 'Escape') game.toTitle();
       else if (DEV && /^Digit\d$/.test(code)) game.jumpToStage((+code[5] + 9) % 10); // testing: 1-9, 0 = stage 10
       break;

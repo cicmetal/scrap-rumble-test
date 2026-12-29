@@ -1546,7 +1546,7 @@ const UI = {
         const place = c.places[k];
         ctx.font = 'italic 900 22px system-ui, sans-serif';
         ctx.fillStyle = place === 1 ? '#ffcc33' : '#ffffff';
-        ctx.fillText(ordinal(place), x, y + 1);
+        ctx.fillText((place ? ordinal(place) : '✓'), x, y + 1);
       } else {
         ctx.font = `italic 900 ${boss ? 26 : 22}px system-ui, sans-serif`;
         ctx.fillStyle = boss ? accent : cur ? '#ffffff' : 'rgba(255,255,255,0.4)';
@@ -1600,10 +1600,11 @@ const UI = {
       const nug = CHARACTERS.find(ch => ch.id === VAULT_STAGE.rival);
       ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillStyle = '#ffcc33';
       ctx.fillText(sd.unlocked.includes(nug.id) ? 'Gold for the taking!' : `Beat ${nug.name}, the Vault Keeper, to unlock him`, nx + 24, py + 182);
-      this.button(ctx, nx + 24, py + 210, 300, 70, 'FIGHT!', () => game.playStage(), { color: '#b8860b', size: 32 });
-      this.button(ctx, nx + 340, py + 210, 105, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 20 });
-      this.button(ctx, nx + 458, py + 210, 108, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 18 });
-      this.keyHint(ctx, 'ENTER fight  ·  ESC menu (your cup is saved)', H - 50);
+      this.button(ctx, nx + 24, py + 210, 196, 70, 'FIGHT!', () => game.playStage(), { color: '#b8860b', size: 32 });
+      this.button(ctx, nx + 230, py + 210, 142, 70, 'CHANGE BOT', () => game.changeCupBot(), { color: '#3d5afe', size: 17 });
+      this.button(ctx, nx + 382, py + 210, 86, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 18 });
+      this.button(ctx, nx + 478, py + 210, 90, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
+      this.keyHint(ctx, 'ENTER fight  ·  C change bot  ·  ESC menu (your cup is saved)', H - 50);
       return;
     }
     ctx.textAlign = 'left';
@@ -1624,10 +1625,11 @@ const UI = {
       ctx.fillStyle = '#ffcc33';
       ctx.fillText(`Win the cup to unlock ${feat.name}`, nx + 60, py + 182);
     }
-    this.button(ctx, nx + 24, py + 210, 300, 70, 'FIGHT!', () => game.playStage(), { color: '#00c853', size: 32 });
-    this.button(ctx, nx + 340, py + 210, 105, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 20 });
-    this.button(ctx, nx + 458, py + 210, 108, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 18 });
-    this.keyHint(ctx, 'ENTER fight  ·  ESC menu (your cup is saved)' + (DEV ? '  ·  TEST: 1-0 jump to stage, K in a match wins it' : ''), H - 50);
+    this.button(ctx, nx + 24, py + 210, 196, 70, 'FIGHT!', () => game.playStage(), { color: '#00c853', size: 32 });
+    this.button(ctx, nx + 230, py + 210, 142, 70, 'CHANGE BOT', () => game.changeCupBot(), { color: '#3d5afe', size: 17 });
+    this.button(ctx, nx + 382, py + 210, 86, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 17 });
+    this.button(ctx, nx + 478, py + 210, 90, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
+    this.keyHint(ctx, 'ENTER fight  ·  C change bot  ·  ESC menu (your cup is saved)' + (DEV ? '  ·  TEST: 1-0 jump to stage, K in a match wins it' : ''), H - 50);
     if (game.vaultUnlock) { // back from the Gold Vault with a new bot: its panel over the cup screen
       this.dim(ctx, 0.6);
       this.buttons.push({ x: -SCREEN.ex, y: 0, w: W + 2 * SCREEN.ex, h: H, onClick: () => {} });
