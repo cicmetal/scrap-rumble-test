@@ -516,16 +516,14 @@ const Render3D = {
       const loader = this.gltfLoader;
       loader.load(`assets/models/${file}.gltf.json`, gltf => { // (glTF as JSON: web hosts serve .json everywhere)
         const o = gltf.scene;
-        if (key === 'bolts') this.bakeBalls(o);
+        if (key === 'bolts' || key === 'balls') this.bakeBalls(o);
         o.traverse(n => {
           n.userData.shared = true; // kept between matches (see dispose)
           if (!n.isMesh) return;
-          if (key === 'bolts') return; // (ready: bakeBalls)
+          if (key === 'bolts' || key === 'balls') return; // (ready: bakeBalls)
           n.castShadow = n.receiveShadow = true;
           if (n.material.map) { n.material.map.encoding = THREE.LinearEncoding; this.sharedMaps.add(n.material.map); } // colors as authored, like the rest of the scene
           n.material.userData.shared = true;
-          // (no reflections in these scenes: a very metallic ball would look black, so balls stay half-metal)
-          if (key === 'balls') n.material.metalness = Math.min(n.material.metalness, 0.45);
           if (key === 'arena') n.material.metalness = Math.min(n.material.metalness, 0.2); // (big flat faces: they'd go black)
           if (key === 'jungle' || key === 'clockwood' || key === 'rescue' || key === 'foundry' || key === 'shipyard' || key === 'powerplant' || key === 'cove' || key === 'temple' || key === 'vault' || Object.values(this.HOMES).some(h => h.model === key)) n.material = this.jungleMat(n.material); // (photo-textured, see jungleMat)
           n.material.needsUpdate = true;
@@ -852,7 +850,7 @@ const Render3D = {
     for (const k in this.models) if (k === 'bolts' || k === 'balls' || k.startsWith('ball:')) this.models[k].traverse(n => { if (!n.isMesh && /^Ball_/.test(n.name)) ids.add(n.name.slice(5)); });
     return [...ids];
   },
-  // The new balls (tools/blender/bolts.py) have up to nine materials each: merged into one mesh per kind of surface (glowing,
+  // The balls (tools/blender/bolts.py) have up to nine materials each: merged into one mesh per kind of surface (glowing,
   // glass, metal, dull, shiny), the colours on the vertices, so a ball is two to four draw calls.
   bakeBalls(scene) {
     scene.updateMatrixWorld(true);
