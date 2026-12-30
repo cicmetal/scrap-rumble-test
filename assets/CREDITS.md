@@ -16,7 +16,7 @@ Every file in this folder is free to use in a commercial game.
 | `tex/coast_sand_01_*` | [Poly Haven: Coast Sand 01](https://polyhaven.com/a/coast_sand_01) | Poly Haven | CC0 (public domain) |
 | `tex/wood_planks_*` | [Poly Haven: Wood Planks](https://polyhaven.com/a/wood_planks) | Poly Haven | CC0 (public domain) |
 | `tex/weathered_planks_*` | [Poly Haven: Weathered Planks](https://polyhaven.com/a/weathered_planks) | Poly Haven | CC0 (public domain) |
-| `models/jungle.gltf.json`, `models/clockwood.gltf.json`, `models/rescue.gltf.json`, `models/foundry.gltf.json`, `models/shipyard.gltf.json`, `models/powerplant.gltf.json`, `models/flagship.gltf.json`, `models/temple.gltf.json`, `models/digsite.gltf.json`, `models/arcade.gltf.json`, `models/lab.gltf.json`, `models/garden.gltf.json`, `models/mirrors.gltf.json`, `models/magyard.gltf.json`, `models/toybox.gltf.json`, `models/arena.gltf.json`, `models/core.gltf.json` (the power core, `tools/blender/power_core.py`) | made for this game in Blender from code (`tools/blender`) | | owned |
+| `models/clockwood.gltf.json`, `models/rescue.gltf.json`, `models/foundry.gltf.json`, `models/shipyard.gltf.json`, `models/powerplant.gltf.json`, `models/flagship.gltf.json`, `models/temple.gltf.json`, `models/digsite.gltf.json`, `models/arcade.gltf.json`, `models/lab.gltf.json`, `models/garden.gltf.json`, `models/mirrors.gltf.json`, `models/magyard.gltf.json`, `models/toybox.gltf.json`, `models/arena.gltf.json`, `models/core.gltf.json` (the power core, `tools/blender/power_core.py`) | made for this game in Blender from code (`tools/blender`) | | owned |
 | `fonts/bungee-latin.woff2` | [Google Fonts: Bungee](https://fonts.google.com/specimen/Bungee) | David Jonathan Ross | SIL Open Font License 1.1 |
 | `sfx/impactPunch_*` | [Impact Sounds](https://kenney.nl/assets/impact-sounds) | Kenney (kenney.nl) | CC0 (public domain) |
 | `sfx/lowFrequency_explosion_*`, `sfx/thrusterFire_*` | [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds) | Kenney (kenney.nl) | CC0 (public domain) |
@@ -35,7 +35,7 @@ Every file in this folder is free to use in a commercial game.
 
 The models are glTF stored as JSON (`.gltf.json`) so any web host serves them, compressed with gltfpack (meshopt;
 meshoptimizer by Arseny Kapoulkine, MIT licence). The game reads them with three.js (MIT) and the meshoptimizer decoder
-(MIT), both loaded from the jsDelivr / cdnjs CDNs, not shipped in this folder. Online play uses Poki's networking library
-(@poki/netlib, ISC licence), loaded from jsDelivr when somebody opens the online screen.
+(MIT), both in `lib/` (three.min.js r128, GLTFLoader.js 0.128, meshopt_decoder.js 0.25). Online play uses Poki's networking library
+(@poki/netlib, ISC licence), `lib/netlib.js`, version 0.0.21.
 CC0 needs no credit (Kenney appreciates one). The Open Font License lets the font ship with the game; it only
 can't be sold on its own.

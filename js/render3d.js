@@ -244,14 +244,14 @@ const Render3D = {
     THREE.Cache.enabled = true; // (each photo downloads once, however many tilings use it)
     this.loadModels();
     // the photo surfaces most stages share, fetched behind the loading screen; each arena's own come with its world (WORLDS)
-    for (const t of ['metal_plate', 'metal_plate_02', 'rusty_metal_02', 'rusty_corrugated_iron', 'rock_face_03', 'wood_planks']) this.surface(t); // (wood: Tick's)
+    for (const t of ['metal_plate', 'metal_plate_02', 'rusty_metal_02', 'rusty_corrugated_iron']) this.surface(t); // (wood: Tick's)
   },
 
   // ---------- 3D models ----------
 
   // Loaded once, in the background (any extra models besides the bots go in MODELS: key -> file). The ones in a WORLDS
   // entry are an arena's own and load only when that arena is about to be played (need); the rest load at start-up.
-  MODELS: { 'boss:gunboat': 'bosses/gunboat', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', bolts: 'bolts', arena: 'arena', jungle: 'jungle', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', temple: 'temple', vault: 'vault', core: 'core' },
+  MODELS: { 'boss:gunboat': 'bosses/gunboat', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', bolts: 'bolts', arena: 'arena', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', temple: 'temple', vault: 'vault', core: 'core' },
 
   // The jungle models' materials, by their Blender names, swapped for photo-textured ones like the other arenas'
   // surfaces: [Poly Haven surface, tint, roughness, metalness, size of one tile in game units]. The models carry no
@@ -386,7 +386,7 @@ const Render3D = {
   },
 
   // Photo surfaces on a pilot: Rusty's armour is real rusted metal (Poly Haven's Rusty Metal 02, already in the game
-  // for his Scrap Cannon), pitted and mottled, matte, wrapped on in his own space (triplanarLocal). The bot's color
+  // for his old Scrap Cannon), pitted and mottled, matte, wrapped on in his own space (triplanarLocal). The bot's color
   // still tints it (the game sets his Body color every frame), so frozen and stunned tints keep working.
   // SLED_SURFACES: the same for a bot's own sled; a skin's has its own line, if any.
   PILOT_SURFACES: { rusty: { tex: 'rusty_metal_02', tile: 0.8, mats: /^(Body|Brass)$/, rough: 0.85, metal: 0.25 },
@@ -480,7 +480,11 @@ const Render3D = {
     this.modelsAsked = true;
     for (const [k, rep] of [['fx_arc'], ['fx_hex', 1], ['fx_streaks', 1], ['fx_glow'], ['fx_spark'], ['fx_cell'], ['fx_ring']]) this.fxTex(k, !!rep); // (the effect textures, see makeCore)
     const world = this.worldKeys();
-    const jobs = [...Object.entries(this.MODELS).filter(([k]) => !world.has(k)), ...CHARACTERS.map(c => ['bot:' + c.id, 'bots/' + c.id])]; // (Rustbeard's own big boat comes with his flagship: WORLDS)
+    // First only what the title needs: the shared models, your own bot and the starter ones. The other bots and the shop's balls
+    // come right after it's up (loadRest), so the game opens fast.
+    const first = c => !c.unlock || c.id === Save.data.selected, late = ['balls'];
+    this.rest = [...late.map(k => [k, this.MODELS[k]]), ...CHARACTERS.filter(c => !first(c)).map(c => ['bot:' + c.id, 'bots/' + c.id])];
+    const jobs = [...Object.entries(this.MODELS).filter(([k]) => !world.has(k) && !late.includes(k)), ...CHARACTERS.filter(first).map(c => ['bot:' + c.id, 'bots/' + c.id])]; // (Rustbeard's own big boat comes with his flagship: WORLDS)
     let left = this.modelsLeft = jobs.length;
     this.modelsTotal = jobs.length;
     const done = () => {
@@ -493,6 +497,34 @@ const Render3D = {
       }
     };
     for (const [key, file] of jobs) this.loadModel(key, file, done);
+  },
+  // The rest of the bots, one after another in the background once the title's up; each gets its menu pictures as it comes in.
+  loadRest() {
+    if (!this.rest || this.restAsked) return;
+    this.restAsked = true;
+    const next = () => {
+      const job = this.rest.shift();
+      if (!job) return;
+      const [key, file] = job, ch = CHARACTERS.find(c => 'bot:' + c.id === key);
+      this.loadModel(key, file, () => { this.shootLate(ch); next(); });
+    };
+    next(); next(); // (two at a time)
+  },
+  shootLate(ch) { // (once the photo surfaces it wears are in too)
+    if (!this.studio) return;
+    if ((this.texDone || 0) < (this.texAsked || 0)) { setTimeout(() => this.shootLate(ch), 150); return; }
+    if (ch) this.portraits[ch.id] = this.shootBot(ch, null) || this.portraits[ch.id];
+    else for (const id of this.ballIds()) if (!this.ballPics[id]) this.shootBall(id);
+  },
+  // Are a match's bots all in? One that isn't yet is asked for now, ahead of the queue.
+  botsIn(m) {
+    if (!this.ok || this.lost || !this.renderer || !THREE.GLTFLoader) return true;
+    return m.players.every(p => {
+      const c = p.char, key = 'bot:' + c.id;
+      if (!CHARACTERS.includes(c) || p.sitOut || p.absent) return true;
+      if (!this.modelAsked[key]) { this.rest = (this.rest || []).filter(j => j[0] !== key); this.loadModel(key, 'bots/' + c.id, () => this.shootLate(c)); }
+      return this.models[key] || this.modelFailed[key];
+    });
   },
   // The one glTF loader. Models are meshopt-compressed (tools/blender/pack_models.py), so it gets the decoder.
   loader() {
@@ -4737,7 +4769,7 @@ const Render3D = {
         this.texDone = (this.texDone || 0) + 1;
         if (this.portraitsDue && this.texDone >= this.texAsked) { this.portraitsDue = false; this.makePortraits(); }
       };
-      const t = cache[key] = L.load(`assets/tex/${name}_${kind}_1k.jpg`, fin, undefined, fin);
+      const t = cache[key] = L.load(`assets/tex/${name}_${kind}_1k.webp`, fin, undefined, fin);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(rx, ry);
       t.anisotropy = 4;
@@ -5013,46 +5045,24 @@ const Render3D = {
       const halos = [-1, 1].map(s => { const h = this.halo('#9ff3ff', hs); h.position.set(s * (ed || 6.5), 2, ez); h.visible = false; head.add(h); return h; });
       this.headlights.push({ lamp, halos });
     }
-    // Chrome's Mirror Sled: a see-through hologram of the deck, nose and bumper, placed on its own
-    const holoMat = new THREE.MeshBasicMaterial({ color: ABILITIES.mirror.color, transparent: true, opacity: 0.45, depthWrite: false });
-    const mirror = new THREE.Group();
-    const [mHull, mNose, mBump] = [hull, nose, bumper].map(src => {
-      const h = new THREE.Mesh(src.geometry, holoMat);
-      h.rotation.copy(src.rotation);
-      h.position.copy(src.position);
-      mirror.add(h);
-      return h;
-    });
-    let mShell = null;
-    if (kit) { // (the Blender sled's hologram is its shell)
-      for (const h of mirror.children) h.visible = false;
-      const holo = new THREE.Group();
-      holo.scale.setScalar(100);
-      mShell = kit.shell.clone(true);
-      mShell.traverse(o => { if (o.isMesh) o.material = holoMat; });
-      holo.add(mShell);
-      mirror.add(holo);
-    }
-    mirror.visible = false;
-    this.root.add(mirror);
-    // Rusty's Scrap Turret: a rusty block with a dome and a stubby barrel, just in front of the goal line
+    // Rusty's Scrap Launcher: a rusty block with a dome and a stubby barrel, bolted onto his sled while it fires
     const ab = ABILITIES.turret, turretMat = mat3('#c9906c', { metalness: 0.5, roughness: 0.6, emissive: '#ffffff', emissiveIntensity: 0,
       ...this.surface('rusty_metal_02', 1, 0.5) });
-    const turret = new THREE.Group(), tBase = box3(ab.w, 18, 16, turretMat);
-    tBase.position.y = 9;
+    const turret = new THREE.Group(), tBase = box3(30, 12, 22, turretMat);
+    tBase.position.y = 12;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(11, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat3(ab.color, { metalness: 0.4 }));
     dome.position.y = 18;
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 18, 8), mat3('#23252e', { metalness: 0.6 }));
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.6, 24, 12), mat3('#23252e', { metalness: 0.6 }));
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 24, 10);
+    barrel.position.set(0, 25, 13);
     const head = new THREE.Group(); // (the dome and barrel turn to aim each shot: see placeSled)
     head.add(dome, barrel);
     head.name = 'head';
     turret.add(tBase, head);
     turret.visible = false;
     this.root.add(turret);
-    return { g, hull, hullMat, deckMat, stripeMat, jets, pods, nozzleMat, bot, nose, bumper, pushRing, pushMat, mirror, mHull, mNose, mBump,
-      turret, turretMat, teamPlate, glowMat, base: this.neon ? p.char.color : null, kit, mShell, hitGlow };
+    return { g, hull, hullMat, deckMat, stripeMat, jets, pods, nozzleMat, bot, nose, bumper, pushRing, pushMat, turret, turretMat, teamPlate, glowMat,
+      base: this.neon ? p.char.color : null, kit, hitGlow };
   },
 
   // A junkyard robot riding its sled: a dark torso with a chest plate in its color and arms gripping the sled, and a
@@ -5354,8 +5364,8 @@ const Render3D = {
   },
 
   // Patch's ambulance siren (patch4.py: 'Part_Siren', the mirror inside 'Part_SirenSpin', the red glass 'Siren', a
-  // marker Fx_siren): dark at rest; when he uses Duct Tape it wails for a few seconds, the mirror spinning fast and
-  // the dome flashing with a red glow round it; while the tape still holds his goal it turns slowly, softly pulsing.
+  // marker Fx_siren): dark at rest; when he uses his Repair Kit it wails for a few seconds, the mirror spinning fast and
+  // the dome flashing with a red glow round it; while the kit's still open it turns slowly, softly pulsing.
   sirenFx(pilotNode, holder) {
     const node = pilotNode.getObjectByName('Part_Siren');
     if (!node) return null;
@@ -5377,8 +5387,8 @@ const Render3D = {
   updateSiren(s, t, off, p) {
     const dt = s.t == null ? 0 : clamp(t - s.t, 0, 0.05);
     s.t = t;
-    const taped = !!(p && p.tape), n = (p && p.fixN) || 0;
-    if (n !== s.fixN) { s.fixN = n; s.burst = n ? t + 3.5 : -9; } // (Duct Tape used)
+    const taped = !!(p && p.kit), n = (p && p.fixN) || 0;
+    if (n !== s.fixN) { s.fixN = n; s.burst = n ? t + 3.5 : -9; } // (Repair Kit used)
     const burst = !off && t < s.burst, hold = !off && taped;
     if (s.spin) s.spin.rotation.y += dt * (burst ? 13 : hold ? 2.5 : 0);
     const f = burst ? 0.5 + 0.5 * Math.sin(t * 26) : hold ? 0.3 + 0.2 * Math.sin(t * 4) : 0;
@@ -5991,7 +6001,7 @@ const Render3D = {
 
   // Chrome's Count Chromula skin (skin_chrome_count.py) and the Midnight Coach. His cape's halves ('Part_Wing_<k>') are a pair of
   // bat's wings: they lift a little when he boosts and beat wide open when he scores, his goblet up in a toast ('Part_CupArm'),
-  // bats bursting out from under them. While his Mirror Sled stands, bats circle him. He still lifts his hand mirror to admire
+  // bats bursting out from under them. While his Mirror Shot's ready, bats circle him. He still lifts his hand mirror to admire
   // himself (vainFx), but there's nobody in it: he shakes it, and his head (huff: his face too, FACE_OWN). Knocked out he bursts
   // into bats and a little one with his hair, 'Part_Bat', flutters down into his seat. On the coach the candles ('Part_Candle_<k>')
   // flicker, and go out with him; a bat's wing on each engine beats ('Part_BatFin_<k>').
@@ -6077,7 +6087,7 @@ const Render3D = {
   updateCount(fx, t, off, p) {
     const C = fx.count, dt = C.t == null ? 0 : clamp(t - C.t, 0, 0.05), ease = k => Math.min(1, dt * k);
     C.t = t;
-    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), mirror = !!(p && p.mirror > 0), still = off || cold, play = !!(p && p.u != null);
+    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), mirror = !!(p && p.armed), still = off || cold, play = !!(p && p.u != null);
     // the coach: candles and wings
     C.lit += ((off ? 0 : cold ? 0.35 : joy > 0 ? 1.7 : ouch > 0.2 || stun ? 0.45 : 1) - C.lit) * ease(off ? 4 : 7);
     C.candles.forEach((o, k) => { const f = C.lit * (0.92 + 0.1 * Math.sin(t * 11 + k * 2.3) + 0.08 * Math.sin(t * 23 + k)); o.visible = f > 0.06; o.scale.set(0.55 + 0.45 * f, f, 0.55 + 0.45 * f); o.rotation.set(boost ? -0.7 : 0.08 * Math.sin(t * 5 + k), 0, 0.1 * Math.sin(t * 4.1 + k * 1.7)); });
@@ -6112,7 +6122,7 @@ const Render3D = {
       C.bat.position.set(0.22 * k * Math.sin(a * 4.2), C.y0 + 0.11 + (0.24 + 0.07 * Math.sin(a * 9)) * k, C.z0 + 0.03); C.bat.rotation.set(0.25 * (1 - k), 0.3 * k * Math.sin(a * 3), 0.25 * k * Math.sin(a * 5.3) + 0.14 * (1 - k)); C.bat.scale.setScalar(1.25 * pop * (2 - pop));
       C.batWings.forEach((g, i) => { const s = i ? 1 : -1; g.rotation.set(0, 0, s * (k > 0 ? k * (0.15 + 0.75 * Math.sin(a * 30)) - 0.85 * (1 - k) : -0.85 + 0.04 * Math.sin(t * 2))); });
     }
-    // the bats: in a ring round him while his Mirror Sled stands; or bursting out
+    // the bats: in a ring round him while his Mirror Shot's ready; or bursting out
     C.ring += ((mirror && play && !off ? 1 : 0) - C.ring) * ease(5);
     const flying = C.ring > 0.03 || C.bats.some(q => q.life > 0); C.swarm.visible = flying;
     if (flying) {
@@ -6265,7 +6275,7 @@ const Render3D = {
   },
 
   // Patch's Pharaoh Fixit skin (skin_patch_pharaoh.py) and the Sun Barge. The loose ends of his bandages are real cloth
-  // (clothStrip), hung on the markers Fx_wrap_<k>: they trail as he slides, stream out when he boosts, float while his Duct Tape
+  // (clothStrip), hung on the markers Fx_wrap_<k>: they trail as he slides, stream out when he boosts, float while his Repair Kit
   // holds, and whirl round him, longer, as he puts it on (his siren, the red sun on his headdress, is sirenFx's). The scarab on
   // his chest ('Part_Scarab') stirs now and then; when he scores it flies circles over him and his crook goes up
   // ('Part_CrookArm'). Hit, sand puffs out of him. Knocked out he comes unwound: a puff, the strips let go, his head drops onto a
@@ -6365,7 +6375,7 @@ const Render3D = {
   updateMummy(fx, t, off, p) {
     const Y = fx.mummy, dt = Y.t == null ? 0 : clamp(t - Y.t, 0, 0.05), ease = k => Math.min(1, dt * k);
     Y.t = t;
-    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), still = off || cold, play = !!(p && p.u != null), taped = !!(p && p.tape) && !off, n = (p && p.fixN) || 0;
+    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), still = off || cold, play = !!(p && p.u != null), taped = !!(p && p.kit) && !off, n = (p && p.fixN) || 0;
     if (n !== Y.fixN) { Y.fixN = n; Y.burst = n && play ? 2.6 : 0; }
     Y.burst = off ? 0 : Math.max(0, Y.burst - dt); const fix = Y.burst > 0;
     for (const q of Y.mats) q.m.emissiveIntensity = q.e * (off ? 0.1 : cold ? 0.4 : fix || joy > 0 ? 2 + 0.7 * Math.sin(t * 14) : taped ? 1.6 + 0.4 * Math.sin(t * 4) : 1 + 0.25 * Math.sin(t * 1.9));
@@ -6382,7 +6392,7 @@ const Render3D = {
     if (Y.root) { const s = (x, y, z, r, h) => { const q = at(x, y, z); return { x: q.x, y: q.y, z: q.z, r: r * k, h: h * k }; }; F.solids = Y.away ? [s(0, 0.14, 0, 0.235, 0.17)] : [s(0, 0.24, 0, 0.235, 0.3), s(0, 0.72, 0, 0.225, 0.2), s(0, 0.27, -0.19, 0.1, 0.13)]; F.floor = at(0, Y.away ? 0.225 : 0.11, 0).y; F.inv = Y.inv; F.mat = from.matrixWorld; } else F.floor = at(0, 0.06, 0).y;
     for (const c of Y.strips) { const l = fix ? 2.7 : 1; c.long += (l - c.long) * ease(l > c.long ? 5 : 2.5); c.free = Y.away; this.clothStep(c, F); this.clothDraw(c, Y.inv, k, Y.side, t); }
     if (!Y.root) return;
-    // the crook: tapped along, raised when he scores, held up while he works his Duct Tape
+    // the crook: tapped along, raised when he scores, held up while he works his Repair Kit
     let up = still ? 0 : 0.05 * Math.sin(t * 1.6), sw = 0;
     if (boost) up = 0.3; if (taped) up = 0.12 + 0.03 * Math.sin(t * 2); if (joy > 0) { up = 0.92 + 0.16 * Math.sin(t * 9); sw = 0.12 * Math.sin(t * 4.5); } if (fix) { up = 1.05; sw = 0.2 * Math.sin(t * 7); } if (ouch > 0.3) up = 0.35; if (stun) { up = 0.12 * Math.sin(t * 7); sw = 0.1 * Math.sin(t * 5); } if (off) up = -0.3;
     for (let r = dt; r > 1e-5; r -= 0.012) { const s = Math.min(0.012, r); Y.upW = (Y.upW + (up - Y.up) * 170 * s) * Math.max(0, 1 - 15 * s); Y.up += Y.upW * s; }
@@ -6607,7 +6617,7 @@ const Render3D = {
   // Nova's Emperor Daybreak skin (skin_nova_sun.py) and the Chariot of the Sun. His head is a living sun: 'SunSkin' boils
   // (sunMat), a corona of fire licks round it (corona), his eyes are white-hot, edged in ember red. His cloak is
   // cloth that burns away at the hem (capeCloth, fire). Four planets go round him ('Part_Planet_<k>'). Scoring, the sun flares and
-  // throws sparks. With a Wormhole the little star in his hands ('Part_Core') falls in on itself, a black hole with its ring of
+  // throws sparks. With his Twin Portals the little star in his hands ('Part_Core') falls in on itself, a black hole with its ring of
   // light, and the planets are drawn in. Knocked out: a total eclipse, a last blaze of the corona, then only its embers. On the
   // chariot the orreries turn ('Part_OrrA_<k>', 'Part_OrrB_<k>').
   SUN_NOISE: `float h3(vec3 q) { return fract(sin(dot(q, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -6711,7 +6721,7 @@ const Render3D = {
 
   // Nova, the hooded void (nova4.py). There's nobody in the hood: 'Void' is a slow whirl of dark space, stars going round
   // in it, inside a ring of violet light that races when he's excited; his eyes are drawn on the see-through 'Face' in
-  // front. 'Portal', the little whirlpool between his hands, breathes; using Wormhole tears it wide open, and while the
+  // front. 'Portal', the little whirlpool between his hands, breathes; using Twin Portals tears it wide open, and while the
   // wormhole lasts it stays big and drinks in stardust from all round. Hit: the ring stutters. Stunned: it spins wild.
   // Knocked out: the void shrinks to a dot and winks out, and the empty hood sags.
   voidShader(kind) {
@@ -6848,7 +6858,7 @@ const Render3D = {
   },
 
   // Haru the battle princess (haru4.py). Her shield arm turns at the shoulder on a spring: at her side at rest, a beat of the
-  // shield when she scores, and while her Heart Shield is up she holds it out in front of her, glowing and beating like a
+  // shield when she scores, and while her Boomerang Heart is ready she holds it out in front of her, glowing and beating like a
   // heart, and bashes with it as it turns a bolt back. Her ponytail swings behind her slide, her cape sways, hearts fly.
   // Knocked out: the arm drops, the glow dies and the shield is cracked.
   heartMap() {
@@ -6901,10 +6911,10 @@ const Render3D = {
   updateValor(fx, t, off, p) {
     const h = fx.valor, dt = h.t == null ? 0 : clamp(t - h.t, 0, 0.05), ease = k => Math.min(1, dt * k);
     h.t = t;
-    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, on = !!(p && p.heart) && !off, left = on ? p.heart.left : 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), low = p && p.lives <= 2 && p.maxLives > 3;
+    const joy = (p && p.joy) || 0, ouch = (p && p.ouch) || 0, on = !!(p && p.armed) && !off, left = on ? 1 : 0, stun = !!(p && p.stun > 0), cold = !!(p && p.freeze > 0), boost = !!(p && p.boostT > 0), low = p && p.lives <= 2 && p.maxLives > 3;
     if (ouch > h.ouch + 0.2) { h.jolt = 1; h.tailW += 5; }
     let burst = joy > h.joy + 0.2 ? 5 : 0;
-    if (h.left > left && !off && ((p && p.heart) || h.left === 1)) { h.bash = 1; burst = 10; } // (a bolt turned back)
+    if (h.left > left && !off && h.left === 1) { h.bash = 1; burst = 10; } // (a bolt turned back)
     h.joy = joy; h.ouch = ouch; h.left = left; h.jolt = Math.max(0, h.jolt - dt * 1.8); h.bash = Math.max(0, h.bash - dt * 3.2);
     // the shield arm, on a spring: 0 at her side, 1 up in front of her
     const beat = Math.max(0, Math.sin(t * 9.5)) ** 2;
@@ -6926,7 +6936,7 @@ const Render3D = {
     if (h.glow) h.glow.emissiveIntensity = h.lv; if (h.lite) h.lite.emissiveIntensity = h.lv * 0.6;
     h.halo.visible = !off && h.lv > 0.85; if (h.halo.visible) { h.halo.scale.setScalar((26 + 6 * beat) * h.k); h.halo.material.opacity = Math.min(0.45, (h.lv - 0.8) * 0.5); }
     if (h.crack) h.crack.visible = !!off;
-    if (h.fan) { // the fan: folded at rest, snaps open for her Heart Shield, flutters when she scores, spread a little as she boosts
+    if (h.fan) { // the fan: folded at rest, snaps open for her Boomerang Heart, flutters when she scores, spread a little as she boosts
       const F = h.fan, to = off ? 0.03 : on || h.bash > 0 ? 1 : joy > 0 ? 0.62 + 0.38 * Math.sin(t * 12) : boost ? 0.4 : stun ? 0.3 + 0.3 * Math.sin(t * 9) : 0.05;
       F.w = (F.w + (to - F.open) * 260 * dt) * Math.max(0, 1 - 19 * dt); F.open = clamp(F.open + F.w * dt, 0.02, 1.08);
       F.blades.forEach((b, k) => b.quaternion.setFromAxisAngle(F.axis, -(k - 3) * 0.44 * F.open));
@@ -7486,16 +7496,10 @@ const Render3D = {
       u.k = u.k == null ? want : u.k + clamp(want - u.k, -step, step);
       bl.visible = u.k > 0.01;
       bl.position.y = u.y0 - (1 - u.k) * 48;
-      // the goal's barrier: Force Field / Junk Wall, or Haru's Heart Shield (pink), from whoever rides this wall
-      // (or Patch's Duct Tape: teal, till a bolt tears it)
-      const q = m.riders[i].find(r => r.alive && (r.shield > 0 || r.heart || r.tape)) || p;
-      const sh = this.shields[i], heart = !!q.heart && q.shield <= 0, tape = !!q.tape && q.shield <= 0 && !heart;
-      sh.visible = !!q.alive && (q.shield > 0 || heart || tape);
-      if (sh.visible) {
-        const c = heart ? ABILITIES.heart.color : tape ? ABILITIES.fix.color : POWERUPS.shield.color;
-        sh.material.color.set(c); sh.material.emissive.set(c);
-        sh.material.opacity = heart ? 0.45 + Math.sin(t * 6) * 0.15 : tape ? 0.6 : 0.5;
-      }
+      // the goal's barrier: Force Field / Junk Wall, from whoever rides this wall
+      const q = m.riders[i].find(r => r.alive && r.shield > 0) || p, sh = this.shields[i];
+      sh.visible = !!q.alive && q.shield > 0;
+      if (sh.visible) { sh.material.color.set(POWERUPS.shield.color); sh.material.emissive.set(POWERUPS.shield.color); sh.material.opacity = 0.5; }
     }
 
     for (const mo of this.mouths) {
@@ -7524,7 +7528,7 @@ const Render3D = {
     m.players.forEach((p, i) => this.placeSled(m, p, this.sleds[i]));
     this.animateWrecks(m);
     this.animatePowers(m);
-    this.placeKegs(m); // (Rustbeard's Powder Keg: rustbeard.js)
+    this.placePowers(m); // (kegs and portals on the field: powers3d.js)
     if (this.vaultParts) this.animateVault(m);
 
     while (this.bolts.length < m.balls.length) this.bolts.push(this.makeBolt());
@@ -7575,11 +7579,13 @@ const Render3D = {
       }
       // what it carries, in the color language: red-hot (a big dark one while it's a Wrecking Ball), ice blue (crackling
       // while it's a Lightning Shot), violet (a Glitch or Curve bolt)
-      o.g.scale.setScalar(b.r / CFG.ballRadius);
+      o.g.scale.setScalar(b.r / CFG.ballRadius * (b.temp > 0 && b.temp < 0.4 ? 0.3 + 1.75 * b.temp : 1)); // (an extra bolt shrinks as it goes)
       if (kind === 'danger') { o.mat.color.set(b.heavy > 0 ? '#3a1714' : '#ff8a6a'); o.mat.emissive.set(BOLT_DANGER.danger); o.mat.emissiveIntensity = (b.heavy > 0 ? 0.55 : 0.85) + 0.25 * Math.sin(t * 14); }
       else if (kind === 'ice') { o.mat.color.set('#e4f8ff'); o.mat.emissive.set(BOLT_DANGER.ice); o.mat.emissiveIntensity = b.charged || b.volt ? 0.5 + Math.random() * 0.9 : 0.65; }
       else if (kind === 'tricky') { o.mat.color.set('#efe4ff'); o.mat.emissive.set(BOLT_DANGER.tricky); o.mat.emissiveIntensity = 0.7 + 0.2 * Math.sin(t * 9); }
+      else if (kind === 'love') { o.mat.color.set('#ffd9ec'); o.mat.emissive.set(BOLT_DANGER.love); o.mat.emissiveIntensity = 0.75 + 0.35 * Math.max(0, Math.sin(t * 9.5)); }
       if (b.glitch > 0 && Math.random() < 0.25) o.g.visible = false;
+      if (b.fake && Math.sin(t * 23 + k * 2.1) > 0.965) o.g.visible = false; // (a Mirror Shot's copy: it blinks now and then, for a sharp eye)
       if (b.inWell > 0) o.g.visible = false; // (inside the Gravity Well)
     });
     // neon: the pillars' LEDs chase, the goal lines flash white when a goal goes in and go dark when their bot is out
@@ -7786,20 +7792,10 @@ const Render3D = {
   placeSled(m, p, s) {
     const win = p === m.winner, t = m.time, side = SIDES[p.i], len = m.paddleLen(p) / CFG.paddleLen;
     const facing = Math.atan2(side.nx, side.ny);
-    s.mirror.visible = p.alive && !win && p.mirror > 0;
-    if (s.mirror.visible) {
-      const [mx, my] = toWorld(p.i, ARENA.S - p.u, CFG.paddleInset);
-      s.mirror.position.set(mx - ARENA.CX, 0, my - ARENA.CY);
-      s.mirror.rotation.y = facing;
-      s.mHull.scale.x = len;
-      s.mNose.scale.set(len, len, 1);
-      s.mBump.scale.set(len, len, 1);
-      if (s.mShell) { s.mShell.scale.set(len, 1, len); s.mShell.position.z = 0.11 * (1 - len); }
-    }
     s.turret.visible = p.alive && !!p.turret;
     if (p.turret) {
-      const [tx, ty] = toWorld(p.i, p.turret.u, 8);
-      s.turret.position.set(tx - ARENA.CX, 0, ty - ARENA.CY);
+      const [tx, ty] = toWorld(p.i, p.u + m.paddleLen(p) * 0.33, CFG.paddleInset - 2); // (beside him, on the deck)
+      s.turret.position.set(tx - ARENA.CX, 16, ty - ARENA.CY);
       s.turret.rotation.y = facing;
       s.turretMat.emissiveIntensity = p.turret.flash > 0 ? 0.8 : 0;
       const head = s.turret.getObjectByName('head'), sh = p.turret.shot; // (aimed where it last fired, with a kick back)
@@ -7807,7 +7803,7 @@ const Render3D = {
         let a = Math.atan2(sh[0], sh[1]) - facing;
         a = Math.atan2(Math.sin(a), Math.cos(a));
         head.rotation.y = a;
-        head.position.set(-Math.sin(a) * p.turret.flash * 20, 0, -Math.cos(a) * p.turret.flash * 20);
+        head.position.set(-Math.sin(a) * p.turret.flash * 30, 0, -Math.cos(a) * p.turret.flash * 30);
       }
     }
     // knocked out: a bot powers down where it was (downK 0..1: it settles onto the deck, slumps, its lights and
@@ -8266,7 +8262,7 @@ const Render3D = {
   },
 
   // Patch's face, the medic's: his mouth is a heart monitor, its beat telling how he is. Calm: a slow beat on a smile;
-  // boosting: racing, eyes set hard; Duct Tape used: siren eyes, red and blue by turns; scored: red medic crosses beating
+  // boosting: racing, eyes set hard; Repair Kit used: siren eyes, red and blue by turns; scored: red medic crosses beating
   // over a big grin; hit: a plaster slapped over one eye, the trace spiking; stunned: crosses reeling, the beat all over
   // the place; frozen: a thermometer dropping, barely a beat; nearly out: a fast red beat, a small heart pounding, sweat;
   // out: thin X eyes and a flat line.
@@ -8486,7 +8482,7 @@ const Render3D = {
     chrome: { // Chrome, the vain villain (no teeth): mirrors and cracks
       huff(k) { const j = Math.sin(k.t * 26) * 2; k.eye(0, 24, { dx: j }); k.eye(1, 9, { dx: j }); k.line([[k.ex[0] - 20, 8], [k.ex[0] + 14, 14]], 5); k.line([[k.ex[1] - 14, 22], [k.ex[1] + 18, 14]], 5); k.wave(j); k.vein(k.W - 22, 74); }, // (his skin Count Chromula: nobody in the mirror)
       idle(k) { k.eyes(11); const b = Math.sin(k.q * Math.PI) * 9; k.line([[k.ex[1] - 14, 24 - b * 0.6], [k.ex[1] + 18, 18 - b]], 4); k.smirk(); }, // (one eyebrow going up)
-      ability(k) { // Mirror Sled: his reflection, and a gleam crossing the glass
+      ability(k) { // Mirror Shot: his reflection, and a gleam crossing the glass
         k.eyes(12, { y: 26, glow: 18 }); k.smirk(58); k.g.globalAlpha = 0.35; k.g.save(); k.g.translate(0, 146); k.g.scale(1, -1); k.eyes(12, { y: 56 }); k.g.restore(); k.g.globalAlpha = 1;
         k.ink('#9ff3ff'); k.line([[12, 73], [180, 73]], 2.5); const x = ((k.t * 0.9) % 1) * 260 - 30; k.g.globalAlpha = 0.45; k.line([[x, 100], [x + 34, 0]], 11); k.g.globalAlpha = 1;
       },
@@ -8558,7 +8554,7 @@ const Render3D = {
         k.ink('#fff3cf'); k.star(x, y, 4, 9, 3, k.q * 6); k.g.globalAlpha = 0.55; k.line([[x + 7, y - 2], [x + 38, y - 11]], 3); k.g.globalAlpha = 1;
       },
       focus(k) { for (let j = 0; j < 5; j++) { const u = (k.t * 2.4 + j * 0.21) % 1; k.g.globalAlpha = 0.5 * (1 - u); for (const s of [-1, 1]) k.line([[96 + s * (34 + u * 60), 20 + j * 13], [96 + s * (50 + u * 76), 17 + j * 14]], 2.5); } k.g.globalAlpha = 1; k.voidEye(0, 0.8, { long: 1.35, glow: 22 }); k.voidEye(1, 0.8, { long: 1.35, glow: 22 }); }, // (blazing, stretched by the speed)
-      ability(k) { // (Wormhole: his eyes turn into portals themselves)
+      ability(k) { // (Twin Portals: his eyes turn into portals themselves)
         for (const [i, x] of k.ex.entries()) for (let j = 0; j < 3; j++) { k.ink(['#a970ff', '#4ff0d6', '#ff8fd8'][j]); k.line(Array.from({ length: 16 }, (_, n) => { const u = n / 15, a = j * 2.094 + u * 4.2 + k.t * (i ? 7 : -7) * 1, r = 25 * (1 - u * 0.9); return [x + Math.cos(i ? a : -a) * r, 42 + Math.sin(i ? a : -a) * r]; }), 4.5); }
         k.ink('#ffffff'); for (const x of k.ex) k.dot(x, 42, 4);
       },
@@ -8586,7 +8582,7 @@ const Render3D = {
         k.kindEyes(1.04, { brow: 1, sparkle: true }); k.openSmile(70, 0.8);
         for (let j = 0; j < 4; j++) { const u = (k.t * 1.9 + j * 0.25) % 1, s = j % 2 ? 1 : -1; k.g.globalAlpha = 0.7 * (1 - u); k.ink('#ffd86a'); k.star(96 + s * (62 + u * 32), 62 - (j >> 1) * 38 + u * 6, 4, 6, 2, k.t * 3); } k.g.globalAlpha = 1;
       },
-      ability(k) { // (Heart Shield: a big heart round her, glad to keep everyone safe)
+      ability(k) { // (Boomerang Heart: a big heart round her, glad to keep everyone safe)
         const b = Math.max(0, Math.sin(k.t * 9.5)) ** 2, s = 7.1 + b * 0.5; k.ink('#ff5a98'); k.g.lineWidth = 1; k.heart(k.W / 2, 44, s, true);
         k.ink('#ffd86a'); k.g.globalAlpha = 0.8; for (let j = 0; j < 8; j++) { const a = j * Math.PI / 4 + 0.39; k.line([[96 + Math.cos(a) * 82, 48 + Math.sin(a) * 46], [96 + Math.cos(a) * (92 + 8 * b), 48 + Math.sin(a) * (52 + 5 * b)]], 3.5); } k.g.globalAlpha = 1;
         k.kindEyes(0.86, { squeeze: 0.68, y: 42 }); k.smile(10, 66);
@@ -8710,7 +8706,7 @@ const Render3D = {
     let mood = !p ? 'calm' : !p.alive ? 'out' : win ? 'joy' : p.ouch > 0 ? 'ouch' : p.joy > 0 ? 'joy'
       : p.stun > 0 ? 'dizzy' : p.freeze > 0 ? 'cold' : p.boostT > 0 || p.pushT > 0 ? 'focus'
       : p.lives <= 2 && p.maxLives > 3 ? 'worried' : 'calm';
-    if (f.style.medic && p) { // (Patch: Duct Tape used, his emergency face for as long as the siren wails)
+    if (f.style.medic && p) { // (Patch: Repair Kit used, his emergency face for as long as the siren wails)
       if ((p.fixN || 0) !== (f.fixN || 0)) { f.fixN = p.fixN || 0; f.fixT = f.fixN ? t + 3.5 : 0; }
       if (t < (f.fixT || 0) && /^(calm|worried|focus|cold)$/.test(mood)) mood = 'tape';
     }

@@ -495,7 +495,7 @@ const game = {
     const can3d = View.mode === '3d' && Render3D.supports(null), lp = Render3D.loadProgress();
     const late = b.t > 25;
     if (b.phase === 'assets') {
-      if (!this.demo && !this.nextDemo) { this.nextDemo = pick(VERSUS_ARENAS()); this.nextWait = 0; } // (the title's first arena: its world loads now too)
+      if (!this.demo && !this.nextDemo) { this.nextDemo = pick(VERSUS_ARENAS().filter(s => FIRST_ARENAS.includes(s.theme))); this.nextWait = 0; } // (the title's first arena: its world loads now too, so it's one of the small ones)
       if (can3d) Render3D.need(this.nextDemo);
       b.k = Math.max(b.k, lp.k * 0.85);
       if ((lp.done && fontOk && b.t > 0.3) || late) b.phase = 'warm';
@@ -507,6 +507,8 @@ const game = {
       if ((b.warm >= 12 && this.demo && Render3D.loadProgress().done) || late) {
         b.phase = 'done'; b.fade = 1; b.k = 1;
         this.state = 'title';
+        Portal.loaded();
+        Render3D.loadRest();
         Render3D.res = 1; Render3D.fms = null; // (the slow start-up frames shouldn't lower the title's resolution)
       }
     }
@@ -531,7 +533,8 @@ const game = {
     const nextReady = this.nextDemo && (Render3D.need(this.nextDemo) || this.nextWait > 10);
     if ((!this.demo && nextReady) || (ending && this.demoDim >= 1 && nextReady)) {
       const home = this.nextDemo.home; // (the bot that lives there always plays)
-      const ids = shuffle(CHARACTERS.filter(rosterBot).map(c => c.id)).sort((a, b) => (b === home) - (a === home)).slice(0, 4);
+      const ids = shuffle(CHARACTERS.filter(c => rosterBot(c) && (!Render3D.ok || Render3D.models['bot:' + c.id])).map(c => c.id)).sort((a, b) => (b === home) - (a === home)).slice(0, 4); // (of those already loaded)
+      if (ids.length < 4) ids.push(...CHARACTERS.map(c => c.id).filter(id => !ids.includes(id)).slice(0, 4 - ids.length));
       this.demo = new Match(ids[0], 1, { rivals: ids.slice(1), stage: this.nextDemo });
       this.nextDemo = null;
       for (const p of this.demo.players) { p.ctrl = null; p.human = false; p.pn = 0; }
@@ -634,7 +637,8 @@ const game = {
   resumeT: 0,
   // (online nobody can stop the match: the menu comes up over it, and clicking away, auto, does nothing)
   pause(auto = false) { if (this.match && this.match.net) { if (!auto && this.state === 'play') Net.menu = !Net.menu; return; } if (this.state === 'play' && !this.brief) { this.state = 'paused'; this.resumeT = 0; } }, // (the briefing already holds the match)
-  resume() {
+  resume() { if (this.state === 'paused') Portal.breakThen(() => this.unpause()); },
+  unpause() {
     if (this.state !== 'paused') return;
     this.state = 'play';
     const m = this.match;
@@ -948,7 +952,7 @@ Input.onPad = (n, b) => {
 // Real fullscreen, locked to landscape where the phone allows it. iPhone Safari can't put a page in fullscreen,
 // so there the button is hidden (the portals' own fullscreen covers that once the game is released).
 const Fullscreen = {
-  can: !!(document.fullscreenEnabled || document.webkitFullscreenEnabled),
+  can: !Portal.on && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled), // (Poki has its own button)
   get on() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
   toggle() {
     const d = document, el = d.documentElement;
@@ -1006,6 +1010,7 @@ function runFrame(now) {
   Render3D.frameGoal = cap ? 1000 / cap : 1000 / 60;
   if (cap && now - last < 1000 / cap - 4) return;
   const dt = clamp((now - last) / 1000, 0, 1 / 30); // never negative, even if timestamps arrive out of order
+  if (Portal.busy) { last = now; return; } // (an ad's up: everything waits)
   Render3D.frameMs = now - last; // (the 3D view lowers its resolution while frames come too slowly)
   last = now;
   UI.time += dt;
@@ -1021,9 +1026,12 @@ function runFrame(now) {
     // (and until its arena's world is loaded: Render3D.need; past 0 the splash says so. Gives up after 25 s: a very slow line)
     // and until its scene is built, a bit each frame once its world is in (see the VS screen's drawing below)
     const flat = !(View.mode === '3d' && Render3D.supports(m));
-    game.worldIn = flat || (Render3D.need(m.stage) && (!m.net || Net.skinsIn(m))) || game.vsT < -25;
+    game.worldIn = flat || (Render3D.need(m.stage) && Render3D.botsIn(m) && (!m.net || Net.skinsIn(m))) || game.vsT < -25;
     game.arenaReady = flat || (game.worldIn && Render3D.match === m && !Render3D.warm) || game.vsT <= -30;
-    if (game.vsT <= 0 && game.arenaReady) { game.state = 'play'; game.brief = game.wantsBrief(m) ? { from: 'start' } : null; if (m.net) Net.loaded(); }
+    if (game.vsT <= 0 && game.arenaReady) {
+      const go = () => { game.state = 'play'; game.brief = game.wantsBrief(m) ? { from: 'start' } : null; if (m.net) Net.loaded(); };
+      if (m.net) go(); else Portal.breakThen(go); // (never online: the others would be waiting)
+    }
   } else if (game.state === 'play' && game.brief) { // the arena briefing's up: the match waits for FIGHT!
   } else if (game.state === 'play' && game.resumeT > 0) { // back from the pause menu: counting down, still frozen
     const was = Math.ceil(game.resumeT);
@@ -1118,6 +1126,9 @@ function runFrame(now) {
   }
   UI.handleClicks();
   Input.pressed.clear();
+  // real play, for the portal: a match running, with nothing over it
+  const q = game.match;
+  Portal.sync(game.state === 'play' && !!q && !game.brief && !game.tutorial && game.resumeT <= 0 && !(q.cine > 0) && !q.over && !q.winner && !q.humanOut && !Net.menu);
 }
 
 // Portals require the game to pause when the player switches tabs or windows.
@@ -1127,6 +1138,7 @@ canvas.addEventListener('pointerdown', () => { if (!document.hasFocus()) window.
 addEventListener('blur', () => game.pause(true));
 
 Save.load();
+Portal.init();
 Sound.prefetch(); // download the sound files now, so they're ready by the first tap
 if (document.fonts) document.fonts.load('48px Bungee').catch(() => {}); // canvas text only fetches a font once asked
 Input.init(canvas);

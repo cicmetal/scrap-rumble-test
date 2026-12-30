@@ -5,6 +5,8 @@ const W = 1280, H = 720; // logical resolution (16:9), scaled to fit the window
 // "TEST: win this match" and the testing keys (1-0 jump to a stage, K win, G vault, X Y J U I). On while the game
 // is in development; false hides them all.
 const DEV = true;
+// The title's first arenas: the ones that download quickest (the rest come up once the game's running).
+const FIRST_ARENAS = ['yard', 'neon'];
 // On screens wider than 16:9 (most phones) the canvas grows sideways instead of leaving bars: ex is the extra
 // logical width on each side (x runs from -ex to W + ex). Menus stay in the middle 1280; the 3D arena fills it all.
 const SCREEN = { ex: 0, maxEx: 220 };
@@ -216,29 +218,34 @@ const ABILITIES = {
   // static: a lightning bolt, far past the usual top speed (boost)
   // (it flies dead straight, like lightning: at the open side of the goal it was hit toward)
   static:  { name: 'Lightning Shot', color: '#4cc9f0', cd: 5, boost: 1.9, info: 'Next hit is a lightning bolt: dead straight, super fast', you: 'Your next hit is a lightning bolt: dead straight and super fast' },
-  // turret: guards the gap your sled leaves; every bolt it stops it fires straight back at a rival's goal at top speed
-  turret:  { name: 'Scrap Cannon', color: '#e76f51', cd: 30, dur: 6, w: 80, speed: 560, shot: 1.4, info: 'A cannon guards your core and fires bolts back hard', you: 'For 6s a cannon guards your core and fires bolts back hard' },
+  // (only Junk Wall and the Force Field cube are walls: every other power does something of its own)
+  // turret: a launcher on his sled fires `shots` extra bolts, `gap` seconds apart, at the open side of one rival after another.
+  // Extra bolts (these and the keg's cannonballs) crumble after `life` seconds
+  turret:  { name: 'Scrap Launcher', color: '#e76f51', cd: 9.5, shots: 4, gap: 0.42, speed: 1.05, life: 5, info: 'Fires 4 extra scrap bolts at your rivals', you: 'Your launcher fires 4 extra scrap bolts at your rivals' },
   // glitch: once the bolt is `lead` seconds (and at most `at`) from its target's goal, it teleports in front of the
   // open side of that goal
   glitch:  { name: 'Glitch Bolt', color: '#7bd88f', cd: 7, at: 190, lead: 0.3, info: 'Next hit teleports past the sled it flies at', you: 'Your next hit teleports past the sled it flies at' },
   // wrecker: a huge iron ball (r), faster (boost), that costs 2 lives if it goes in; a sled that blocks it turns it back into a bolt
   wrecker: { name: 'Wrecking Ball', color: '#c77dff', cd: 5, dur: 5, r: 18, boost: 1.6, info: 'Next hit is a huge iron ball: 2 lives if it gets in', you: 'Your next hit is a huge iron ball: 2 lives if it gets in' },
-  mirror:  { name: 'Mirror Sled', color: '#9ff3ff', cd: 19, dur: 6,  info: 'A hologram sled guards the other half', you: 'For 6s a hologram sled guards the other half of your core' },
-  wormhole: { name: 'Wormhole', color: '#5eead4', cd: 34, dur: 5, warps: 2, info: 'Bolts headed for your core warp out at a rival', you: 'The next 2 bolts headed for your core warp out at a rival' },
-  heart:   { name: 'Heart Shield', color: '#ff8fc8', cd: 32, dur: 6, blocks: 2, info: 'Bounces 2 bolts back at whoever hit them', you: 'The next 2 bolts at your core bounce back at whoever hit them' },
+  // mirror: the bolt leaves with `fakes` copies beside it. A fake can't score: it shatters on whatever it reaches
+  mirror:  { name: 'Mirror Shot', color: '#9ff3ff', cd: 7, fakes: 2, life: 3.5, info: 'Next hit has 2 fake copies: only one bolt is real', you: 'Your next hit flies with 2 fake copies: only one is real' },
+  // wormhole: a portal on each side of the field; whatever flies into one shoots out of the other at a rival's goal, now Nova's
+  wormhole: { name: 'Twin Portals', color: '#5eead4', cd: 22, dur: 8, r: 36, boost: 1.12, info: 'Two portals open: bolts fly out of one straight at a rival', you: 'For 8s any bolt into a portal flies out of the other at a rival' },
+  // heart: blocked by a rival's sled, the bolt turns round after `wait` seconds and flies at the side that sled left open
+  heart:   { name: 'Boomerang Heart', color: '#ff8fc8', cd: 4, wait: 0.35, boost: 1.12, info: 'Next hit: if a rival blocks it, it comes back for a second try', you: 'If a rival blocks your next hit, it comes back for a second try' },
   // grab: the bolts she catches fire out `shot` times faster (with a push, or all at once when it runs out)
   grab:    { name: 'Magnet Grab', color: '#ff5d8f', cd: 8, dur: 5, shot: 1.5, info: 'Catch bolts for 5s, then fire them out fast', you: 'Catch bolts for 5s, then push to fire them all out fast' },
-  // fix: tapes over the goal for `dur` seconds: the first bolt that comes at it bounces off, repairs `heal` lives and uses it up
-  fix:     { name: 'Duct Tape',  color: '#2dd4bf', cd: 36, dur: 5, heal: 1, info: 'Stops 1 bolt at your core within 5s and repairs 1 life', you: 'Tape stops 1 bolt within 5s and repairs 1 life' },
+  // fix: for `dur` seconds each goal he scores repairs a life, `heal` at most
+  fix:     { name: 'Repair Kit',  color: '#2dd4bf', cd: 22, dur: 12, heal: 2, info: 'For 12s, scoring gives you lives back (up to 2)', you: 'For 12s, every time you score you get a life back (up to 2)' },
   // brake: every bolt coming at you in your half hangs for `stop` seconds, then flies back at whoever hit it
   // (at `back` of its speed, never slower than the usual minimum)
-  brake:   { name: 'Rewind', color: '#818cf8', cd: 9, stop: 0.35, back: 1, info: 'Sends every bolt coming at you back at its hitter', you: 'Every bolt coming at you flies back at whoever hit it' },
+  brake:   { name: 'Rewind', color: '#818cf8', cd: 11, stop: 0.35, back: 1, info: 'Sends every bolt coming at you back at its hitter', you: 'Every bolt coming at you flies back at whoever hit it' },
   // curve: flies straight, then once it's `late` from the goal it flies at hooks hard (up to `spin` radians a second)
   // into the side that goal's sled left open as it was hit; it gives up after `dur` seconds
   curve:   { name: 'Curve Ball', color: '#a3e635', cd: 3.5, spin: 11, dur: 2, late: 230, clear: 30, whip: 1.45, info: 'Next hit curves around the sled it flies at', you: 'Your next hit curves around the sled it flies at' },
-  // keg: rolls along the goal line to where the next bolt is headed. The bolt sets it off: that one and every other bolt
-  // within `r` is blasted at the rivals' goals, `shot` times the top speed
-  keg:     { name: 'Powder Keg', color: '#ff8a3a', cd: 28, dur: 6, r: 210, shot: 1.25, speed: 520, info: 'The next bolt at your core blows a keg that blasts bolts at rivals', you: 'For 6s a keg guards your core: it blasts bolts at your rivals' },
+  // keg: flies into the middle in `fly` seconds and bursts after `fuse` more, or as soon as a bolt touches it, into `balls`
+  // cannonballs aimed at the rivals' goals
+  keg:     { name: 'Powder Keg', color: '#ff8a3a', cd: 20, fly: 0.8, fuse: 2.4, balls: 4, r: 19, speed: 1.1, life: 5, info: 'Lobs a keg into the middle: it bursts into 4 cannonballs', you: 'Your keg bursts into 4 cannonballs. Hit it to set it off early' },
   gold:    { name: 'Gold Rush',  color: '#ffd700', cd: 12, dur: 6,   info: 'Every hit is Overclocked for 6s', you: 'For 6s every hit you make is Overclocked: faster, and worth 2 lives' },
 };
 // Ranges used to draw the stat bars on the select screen.
@@ -247,11 +254,12 @@ const STAT_RANGES = { speed: [0.8, 1.2], size: [0.85, 1.2], boost: [0.8, 1.5], p
 // The color language: one meaning per color, everywhere (DESIGN.md, Colors).
 // Bolts by danger: red-hot costs 2 lives (Overclock, Gold Rush, a Wrecking Ball), ice blue is electric or held (Lightning
 // Shot, Rewind), violet takes a tricky path (Glitch, Curve). Anything else shows its skin.
-const BOLT_DANGER = { danger: '#ff3b2f', ice: '#4cc9f0', tricky: '#b46cff' };
+const BOLT_DANGER = { love: '#ff5fae', danger: '#ff3b2f', ice: '#4cc9f0', tricky: '#b46cff' };
 function boltKind(b) {
   if (b.fire || b.wreck || b.heavy > 0) return 'danger';
   if (b.charged || b.volt || b.frozenT > 0 || b.frost > 0 || b.slowT > 0) return 'ice';
   if (b.glitch || b.curve) return 'tricky';
+  if (b.love > 0 || b.back) return 'love'; // (a Boomerang Heart)
   return null;
 }
 // Power cubes by kind: blue helps your sled and core, orange makes a bolt hit harder, green controls the bolt (shades apart within one).

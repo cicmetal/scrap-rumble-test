@@ -3064,9 +3064,9 @@ const UI = {
       this.gfxButton(ctx, 30 - SCREEN.ex, 206, 252, 46, false);
     }
     const out = game.match.humanOut && !game.match.winner && !game.match.over;
-    if (out) this.button(ctx, W / 2 - 150, 560, 300, 50, 'Skip to results', () => { game.resume(); game.resumeT = 0; game.match.finishEarly(); },
+    if (out) this.button(ctx, W / 2 - 150, 560, 300, 50, 'Skip to results', () => { game.unpause(); game.resumeT = 0; game.match.finishEarly(); },
       { color: '#00a344', size: 20 });
-    else if (DEV && !game.match.winner) this.button(ctx, W / 2 - 150, 560, 300, 40, 'TEST: win this match', () => { game.resume(); game.match.devWin(); },
+    else if (DEV && !game.match.winner) this.button(ctx, W / 2 - 150, 560, 300, 40, 'TEST: win this match', () => { game.unpause(); game.match.devWin(); },
       { color: '#7a1f3a', size: 17 });
     this.keyHint(ctx, 'P or ESC resume  ·  C camera  ·  I arena info  ·  Q quit  ·  M mute', 630);
   },

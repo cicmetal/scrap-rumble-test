@@ -1077,7 +1077,7 @@ class Match {
   // The most bolts the field may hold at once on this difficulty (see BOLTS): hazards and printers ask before adding one.
   boltCap(base) { return this.vault ? base : Math.min(base, BOLTS.field[this.difficulty]); }
   // The bolts that count toward the field's cap (BOLTS.field): all but Split Bolt's extra two.
-  fieldCount() { let n = 0; for (const b of this.balls) if (!b.split) n++; return n; }
+  fieldCount() { let n = 0; for (const b of this.balls) if (!b.split && !(b.temp > 0)) n++; return n; } // (a power's extra bolts don't count: they're soon gone)
   teamMax(t) { const q = this.players.find(q => q.team === t); return q ? q.maxLives : this.maxLives; }
   teamFlash(t) { return this.players.some(q => q.team === t && q.lifeFlash > 0); }
   sameTeam(a, b) { return a === b || (!!this.teams && a >= 0 && b >= 0 && this.players[a].team === this.players[b].team); }
@@ -1085,15 +1085,12 @@ class Match {
 
   // The sled's curved front, in the side's local frame (u along the wall, d into the arena): an arc of the circle
   // centered (cu, cd) with radius R, spanning the sled's length and bulging h in front of its flat back.
-  // (cu: where along the wall the sled is; Chrome's Mirror Sled hologram uses the mirrored spot)
   sledArc(p, cu = p.u) {
     const len = this.paddleLen(p), h = len * CFG.sledBulge, R = (len * len / 4 + h * h) / (2 * h);
     const front = CFG.paddleInset + CFG.paddleThick / 2;
     return { len, h, R, cu, cd: front + h - R, front };
   }
 
-  // Where p's sleds are along its wall: its own, plus the Mirror Sled hologram on the other half of the goal.
-  sledCenters(p) { return p.mirror > 0 ? [p.u, ARENA.S - p.u] : [p.u]; }
 
   // How far into the arena the front of p's sled reaches at offset `off` from its middle.
   sledFront(p, off) {
@@ -1152,12 +1149,9 @@ class Match {
       p.magnet = Math.max(0, p.magnet - dt);
       p.shield = Math.max(0, p.shield - dt);
       p.turbo = Math.max(0, p.turbo - dt);
-      p.tape = p.alive ? Math.max(0, (p.tape || 0) - dt) : 0;
+      if (p.kit && ((p.kit.t -= dt) <= 0 || !p.alive)) p.kit = null;
       p.goldT = Math.max(0, p.goldT - dt);
-      p.mirror = Math.max(0, (p.mirror || 0) - dt);
-      if (!p.alive) p.mirror = 0;
-      if (p.wormhole && (p.wormhole.t -= dt) <= 0) p.wormhole = null;
-      if (p.heart && ((p.heart.t -= dt) <= 0 || !p.alive)) p.heart = null;
+      if (p.wormhole && ((p.wormhole.t -= dt) <= 0 || !p.alive)) p.wormhole = null;
       this.updateKeg(p, dt);
       this.updateTurret(p, dt);
     }
@@ -1308,7 +1302,7 @@ class Match {
       const r = this.pushRadius(p);
       if (!r || !p.alive) continue;
       const tag = `${p.k}:${p.pushId}`;
-      for (const cu of this.sledCenters(p)) { // a Mirror Sled pushes too
+      for (const cu of [p.u]) {
         const A = this.sledArc(p, cu);
         for (const b of this.balls) {
           if (b.held || b.grab || b.scoring !== -1 || b.pushed === tag) continue;
@@ -1394,17 +1388,23 @@ class Match {
     const [px, py] = toWorld(p.i, p.u, CFG.paddleInset);
     switch (p.char.ability) {
       case 'wall': p.shield = Math.max(p.shield, a.dur); break;
-      case 'static': case 'glitch': case 'wrecker': case 'curve': p.armed = true; break; // the next hit carries it
-      case 'turret': p.turret = { t: a.dur, u: p.u }; break; // see updateTurret
-      case 'mirror': p.mirror = a.dur; break; // see sledCenters
-      case 'wormhole': p.wormhole = { t: a.dur, left: a.warps }; break; // see warp
-      case 'heart': p.heart = { t: a.dur, left: a.blocks }; break; // see heartBounce
-      case 'keg': p.keg = { t: a.dur, u: p.u }; break; // see kegBlast
+      case 'static': case 'glitch': case 'wrecker': case 'curve': case 'mirror': case 'heart': p.armed = true; break; // the next hit carries it
+      case 'turret': p.turret = { n: a.shots, t: 0.3 }; break; // see updateTurret
+      case 'wormhole': { // see portalJump
+        const S = ARENA.S, side = Math.random() < 0.5 ? -1 : 1, at = (u, d) => this.clearSpot(p, u, d, a.r + 14);
+        p.wormhole = { t: a.dur, a: at(S / 2 - side * 150, 205), b: at(S / 2 + side * 150, S - 205) };
+        break;
+      }
+      case 'keg': { // see updateKeg
+        const [kx, ky] = this.clearSpot(p, ARENA.S / 2 + rand(-95, 95), ARENA.S * 0.5 + rand(-60, 60), a.r + 12);
+        p.keg = { t: 0, x0: px, y0: py, x: kx, y: ky };
+        break;
+      }
       case 'grab': p.magnet = p.magnetMax = Math.max(p.magnet, a.dur); p.grabShot = true; break; // (see fireHeld)
       case 'gold': p.goldT = a.dur; break;
       case 'fix':
         p.fixN = (p.fixN || 0) + 1; // (sets off Patch's siren and his emergency face)
-        p.tape = a.dur; // the goal's taped over: a bolt that comes at it bounces off, which repairs a life (see tapeStop)
+        p.kit = { t: a.dur, left: a.heal }; // see kitHeal
         break;
       case 'brake': {
         const s = SIDES[p.i];
@@ -1437,6 +1437,19 @@ class Match {
     this.callout(p, 'ability', p.char.ability, a.name, a.info, a.color);
   }
 
+  // Room for something r wide on the field: the spot nearest u, d (from p's wall) that's clear of bumpers, blocks and hoppers.
+  clearSpot(p, u, d, r) {
+    const gap = (x, y) => Math.min(...this.bumpers.map(o => Math.hypot(x - o.x, y - o.y) - o.r), ...this.hoppers.map(o => Math.hypot(x - o.x, y - o.y) - o.r),
+      ...this.blocks.map(o => Math.hypot(x - o.x, y - o.y) - Math.hypot(o.w || 0, o.h || 0) / 2), ...this.pillars.map(o => Math.hypot(x - o.x, y - o.y) - CFG.pillar), 999);
+    let best = null, most = -Infinity;
+    for (let ring = 0; ring <= 6; ring++) for (let k = 0; k < (ring ? 12 : 1); k++) {
+      const a = k / 12 * Math.PI * 2, [x, y] = toWorld(p.i, clamp(u + Math.cos(a) * ring * 26, 120, ARENA.S - 120), clamp(d + Math.sin(a) * ring * 26, 130, ARENA.S - 130)), g = gap(x, y);
+      if (g >= r) return [x, y];
+      if (g > most) { most = g; best = [x, y]; }
+    }
+    return best;
+  }
+
   // Is p's ability doing something right now, and how much of it is left? { on, frac: 0..1 of its time left (null
   // when it waits for something instead), wait: what it's waiting for ('NEXT HIT', '1 BOLT', '2 LEFT'...) }.
   // Shown over the sled (Render3D.animatePowers) so everyone can see who has what going.
@@ -1446,14 +1459,12 @@ class Match {
     if (p.armed) return { on: true, frac: null, wait: 'NEXT HIT' };
     switch (p.char.ability) {
       case 'wall': return p.shield > 0 ? { on: true, frac: p.shield / a.dur } : off;
-      case 'turret': return p.turret ? { on: true, frac: p.turret.t / a.dur } : off;
-      case 'mirror': return p.mirror > 0 ? { on: true, frac: p.mirror / a.dur } : off;
-      case 'wormhole': return p.wormhole ? { on: true, frac: p.wormhole.t / a.dur, wait: `${p.wormhole.left} LEFT` } : off;
-      case 'heart': return p.heart ? { on: true, frac: p.heart.t / a.dur, wait: `${p.heart.left} LEFT` } : off;
-      case 'keg': return p.keg ? { on: true, frac: p.keg.t / a.dur, wait: '1 BOLT' } : off;
+      case 'turret': return p.turret ? { on: true, frac: null, wait: `${p.turret.n} LEFT` } : off;
+      case 'wormhole': return p.wormhole ? { on: true, frac: p.wormhole.t / a.dur } : off;
+      case 'keg': return p.keg ? { on: true, frac: clamp(1 - (p.keg.t - a.fly) / a.fuse, 0, 1) } : off;
       case 'grab': return p.magnet > 0 && p.grabShot ? { on: true, frac: p.magnet / (p.magnetMax || a.dur) } : off;
       case 'gold': return p.goldT > 0 ? { on: true, frac: p.goldT / a.dur } : off;
-      case 'fix': return p.tape > 0 ? { on: true, frac: p.tape / a.dur, wait: '1 BOLT' } : off;
+      case 'fix': return p.kit ? { on: true, frac: p.kit.t / a.dur, wait: `+${p.kit.left}` } : off;
     }
     return off;
   }
@@ -1467,10 +1478,10 @@ class Match {
     const miss = Math.abs(p.target - p.u) > this.paddleLen(p) / 2 + 20;
     switch (p.char.ability) {
       case 'wall': return p.urgency < 0.35 && miss;
-      case 'static': case 'glitch': case 'wrecker': case 'curve': return p.urgency < 0.7 && !miss;
-      case 'turret': return p.urgency < 0.8;
-      case 'mirror': return p.urgency < 0.8;
-      case 'wormhole': case 'heart': case 'fix': case 'keg': return p.urgency < 0.35 && miss;
+      case 'static': case 'glitch': case 'wrecker': case 'curve': case 'mirror': case 'heart': return p.urgency < 0.7 && !miss;
+      case 'turret': case 'keg': return true;
+      case 'wormhole': return p.urgency < 1;
+      case 'fix': return p.lives < p.maxLives;
       case 'grab': case 'gold': return p.urgency < 0.6;
       case 'brake': return p.urgency < 0.5;
     }
@@ -1602,6 +1613,7 @@ class Match {
       }
       return false;
     }
+    if (b.temp > 0 && b.scoring === -1 && (b.temp -= dt) <= 0) { this.shatter(b); return true; } // (an extra bolt's time is up)
     const speed = Math.hypot(b.vx, b.vy);
     const steps = Math.max(1, Math.ceil(speed * dt / (b.r * 0.7)));
     const h = dt / steps;
@@ -1664,9 +1676,7 @@ class Match {
       const [u, d] = toLocal(b.scoring, b.x, b.y);
       // in: far enough past the goal line, or (a flat shot sliding along inside the mouth) past its end
       if (d < -b.r * 2 || u < CFG.corner || u > ARENA.S - CFG.corner) {
-        if (this.heartBounce(b.scoring, b)) return false; // Haru's Heart Shield: it bounces back at its hitter
-        if (this.kegBlast(b.scoring, b)) return false; // Rustbeard's Powder Keg: it blows, and the bolts near it fly at the rivals
-        if (this.warp(b.scoring, b)) return false; // Nova's Wormhole: it comes out at a rival instead
+        if (b.fake) { this.shatter(b); return true; } // (a Mirror Shot's copy: nothing but glass)
         if (this.puppet) { b.vx = b.vy = 0; return false; } // (online: whether it's a goal is the host's word)
         this.goal(b.scoring, b);
         return true;
@@ -1688,7 +1698,7 @@ class Match {
       for (const q of this.riders[i]) {
         if (!q.alive || b.ignore === i || !(vd < 0 || d < CFG.paddleInset)) continue;
         let hit = false;
-        for (const c of this.sledCenters(q)) {
+        for (const c of [q.u]) {
           const A = this.sledArc(p, c);
           const cu = clamp(u, c - A.len / 2, c + A.len / 2);
           // the body: solid from the goal line up to the sled's front, so nothing skims under the sled's ends
@@ -1696,6 +1706,7 @@ class Match {
           // the curved bumper in front of it
           const bump = d > A.front && Math.abs(u - A.cu) <= A.len / 2 && Math.hypot(u - A.cu, d - A.cd) < A.R + b.r;
           if (!bump && (u - cu) ** 2 + (d - cd) ** 2 >= b.r * b.r) continue;
+          if (b.fake) { this.shatter(b); return true; }
           this.paddleHit(b, q, u, false, false, c);
           return false;
         }
@@ -1707,31 +1718,12 @@ class Match {
         if (q.alive || q.koAt == null || q.sitOut || q.absent || (this.boss && this.boss.p === q) || this.winner === q) continue;
         if (this.wreckBounce(b, i, u, d, p || q, q)) return false;
       }
-      // Rusty's Scrap Turret: a little block sliding along just in front of the goal line, batting bolts back
-      for (const q of this.riders[i]) {
-        const tr = q.turret;
-        if (!(tr && vd < 0 && b.ignore !== i && d < 16 + b.r && d > -b.r && Math.abs(u - tr.u) < ABILITIES.turret.w / 2 + b.r)) continue;
-        if (b.heavy > 0 && !this.sameTeam(b.owner, q.k)) { // it can't stop a Wrecking Ball: smashed to bits
-          q.turret = null;
-          this.burst(...toWorld(i, tr.u, 8), ABILITIES.turret.color, 20, 240);
-        } else { // the cannon fires it straight back out at a rival's goal, at top speed
-          [b.x, b.y] = toWorld(i, u, 16 + b.r + 0.5);
-          this.cannonShot(b, q, tr);
-          return false;
-        }
-      }
       if (vd >= 0) continue;
 
       if (d < b.r) {
         const inGoal = u > CFG.corner && u < ARENA.S - CFG.corner, shielded = this.riders[i].some(q => q.alive && q.shield > 0)
           || !!(this.keeper && i === this.keeper.p.i && this.keeper.door.state === 'shut'); // (the vault door rolled shut)
-        const taped = inGoal && !shielded && this.riders[i].find(q => q.alive && q.tape); // Patch's Duct Tape: holds for one bolt
-        if (taped) {
-          this.tapeStop(taped, i);
-          this.wallBounce(b, i, u);
-          this.burst(b.x, b.y, ABILITIES.fix.color, 16, 220);
-          Sound.power(taped.human ? 1 : 0.5);
-        } else if (inGoal && p && p.alive && !shielded) {
+        if (inGoal && p && p.alive && !shielded) {
           if (d < 0) b.scoring = i;
         } else {
           this.wallBounce(b, i, u);
@@ -1758,7 +1750,7 @@ class Match {
 
   // Bolts knock into each other: equal weights, so they trade momentum along the line between them.
   collideBalls() {
-    const free = this.balls.filter(b => !b.held && !b.grab && !(b.inWell > 0) && !(b.frozenT > 0) && b.scoring === -1);
+    const free = this.balls.filter(b => !b.held && !b.grab && !b.fake && !(b.inWell > 0) && !(b.frozenT > 0) && b.scoring === -1);
     for (let a = 0; a < free.length; a++) {
       for (let c = a + 1; c < free.length; c++) {
         const p = free[a], q = free[c], dx = q.x - p.x, dy = q.y - p.y, dist = Math.hypot(dx, dy), min = p.r + q.r;
@@ -1778,13 +1770,16 @@ class Match {
     }
   }
 
-  // A Wrecking Ball meets a rival's sled: the sled is shoved aside and stunned, and the bolt keeps going.
-  // Patch's Duct Tape just stopped a bolt at wall i: it's used up, and it repairs a life (2v2: one of the team's).
-  tapeStop(p, i) {
-    p.tape = 0;
-    const heal = ABILITIES.fix.heal;
-    if (this.puppet || p.lives >= p.maxLives) return; // (online: the host's word)
-    for (const q of this.teams ? this.players.filter(q => q.alive && q.team === p.team) : [p]) q.lives = Math.min(q.maxLives, q.lives + heal);
+  // Patch's Repair Kit: his bolt just went in (a rival's goal, or the boss's), so he gets a life back (2v2: the team does).
+  kitHeal(k) {
+    const p = this.players[k], g = p && p.kit;
+    if (!g || !p.alive || this.puppet || p.lives >= p.maxLives) return; // (online: the host's word)
+    for (const q of this.teams ? this.players.filter(q => q.alive && q.team === p.team) : [p]) q.lives = Math.min(q.maxLives, q.lives + 1);
+    if (--g.left <= 0) p.kit = null;
+    const [x, y] = toWorld(p.i, p.u, CFG.paddleInset);
+    this.burst(x, y, ABILITIES.fix.color, 26, 240);
+    this.rings.push({ x, y, r: 10, max: 130, color: ABILITIES.fix.color });
+    Sound.power(p.human ? 1 : 0.5);
   }
 
   unheavy(b) { b.heavy = 0; b.r = CFG.ballRadius; }
@@ -1796,6 +1791,9 @@ class Match {
   // Effects a bolt carries from an armed hit, each frame: a Lightning Shot is aimed as it
   // leaves, Glitch Bolt jumps sideways once, and a Wrecking Ball turns back into a bolt after a while.
   ballEffects(b, dt) {
+    this.portalJump(b, dt);
+    if (b.love > 0) b.love -= dt;
+    if (b.back && (b.back.t -= dt) <= 0) this.comeBack(b);
     if (b.heavy > 0 && (b.heavy -= dt) <= 0) this.unheavy(b);
     if (b.charged) { // Lightning Shot: as it leaves the sled, it's aimed dead straight at the open side of the goal it's flying at
       const ab = ABILITIES.static, q = this.headingFor(b);
@@ -1865,22 +1863,24 @@ class Match {
     return clamp(diff, -ab.spin * dt, ab.spin * dt);
   }
 
-  // Rusty's Scrap Cannon fires a bolt it stopped: aimed at the open side of a rival's goal (the side its sled leaves
-  // wider), as fast as a bolt may go, now Rusty's bolt.
-  cannonShot(b, q, tr) {
-    const rivals = this.rivalsOf(q), boss = !rivals.length && this.bossGoal();
+  // An extra bolt from a power (Rusty's launcher, Rustbeard's keg), from x, y at the open side of a goal: the n-th rival's,
+  // counting round. speed: x the top speed. It crumbles after `life` seconds.
+  extraShot(p, x, y, n, speed, life) {
+    const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal(), r = rivals.length ? rivals[n % rivals.length] : null;
     let tx, ty;
-    if (boss) [tx, ty] = [boss.x, boss.y];
-    else if (rivals.length) { const r = pick(rivals); [tx, ty] = toWorld(r.i, this.openU(r), 0); }
-    else { const s = SIDES[q.i]; [tx, ty] = [b.x + s.nx * 100, b.y + s.ny * 100]; }
-    const k = ABILITIES.turret.shot, sp = this.speedCap() * k, d = Math.hypot(tx - b.x, ty - b.y) || 1;
-    b.vx = (tx - b.x) / d * sp; b.vy = (ty - b.y) / d * sp;
-    Object.assign(b, { owner: q.k, curve: null, spin: 0, ignore: -1, fast: k }); // (faster than a bolt may usually go)
-    tr.shot = [b.vx, b.vy]; // (the 3D barrel turns to it)
-    tr.flash = 0.2;
-    this.burst(b.x, b.y, ABILITIES.turret.color, 16, 260);
-    this.shake = Math.max(this.shake, 4);
-    Sound.smash(q.human ? 1 : 0.45);
+    if (r) [tx, ty] = toWorld(r.i, n >= rivals.length ? rand(CFG.corner + 60, ARENA.S - CFG.corner - 60) : this.openU(r), 0);
+    else if (boss) { const o = rand(-150, 150); [tx, ty] = [boss.x - boss.dy * o, boss.y + boss.dx * o]; } // (spread along his goal: he's got to have a chance)
+    else { const s = SIDES[p.i]; [tx, ty] = [x + s.nx * 100 + s.tx * rand(-60, 60), y + s.ny * 100 + s.ty * rand(-60, 60)]; }
+    const sp = this.speedCap() * speed, d = Math.hypot(tx - x, ty - y) || 1, b = this.spawnBall(x, y, (tx - x) / d * sp, (ty - y) / d * sp, p.k, true);
+    Object.assign(b, { temp: life, fast: speed, ignore: p.i });
+    return b;
+  }
+
+  // A bolt that was never real, or whose time is up: glass, or crumbs.
+  shatter(b) {
+    const col = b.fake ? ABILITIES.mirror.color : '#c9906c';
+    this.burst(b.x, b.y, col, b.fake ? 16 : 9, b.fake ? 210 : 110);
+    if (b.fake) { this.burst(b.x, b.y, '#ffffff', 7, 150); Sound.wall(260); }
   }
 
   // Where along p's goal to aim: the middle of the wider gap its sled leaves open.
@@ -1890,33 +1890,27 @@ class Match {
     return clamp(u, lo + 15, hi - 15);
   }
 
-  // Rusty's Scrap Turret slides along just in front of its goal, guarding what the sled doesn't: it heads for the
-  // first incoming bolt the sled isn't already covering, and otherwise waits in the middle of the wider open gap.
+  // Rusty's Scrap Launcher, riding on his sled: one extra bolt after another, from wherever he is, each at the next rival.
   updateTurret(p, dt) {
     const tr = p.turret;
     if (!tr) return;
     tr.flash = Math.max(0, (tr.flash || 0) - dt);
-    if (!p.alive || (tr.t -= dt) <= 0) { p.turret = null; return; }
-    const ab = ABILITIES.turret, s = SIDES[p.i], S = ARENA.S, half = this.paddleLen(p) / 2;
-    const lo = CFG.corner, hi = S - CFG.corner, sledLo = p.u - half, sledHi = p.u + half;
-    let want = sledLo - lo > hi - sledHi ? (lo + sledLo) / 2 : (sledHi + hi) / 2, first = Infinity;
-    for (const b of this.balls) {
-      if (b.scoring !== -1 || b.held) continue;
-      const vd = b.vx * s.nx + b.vy * s.ny;
-      if (vd >= 0) continue;
-      const [u, d] = toLocal(p.i, b.x, b.y), t = d / -vd;
-      let at = u + (b.vx * s.tx + b.vy * s.ty) * t; // where it reaches the goal line (folded for side-wall bounces)
-      at = ((at % (2 * S)) + 2 * S) % (2 * S);
-      if (at > S) at = 2 * S - at;
-      if (t < first && (at < sledLo + 8 || at > sledHi - 8)) { first = t; want = at; }
-    }
-    tr.u += clamp(want - tr.u, -ab.speed * dt, ab.speed * dt);
-    tr.u = clamp(tr.u, CFG.corner + ab.w / 2, ARENA.S - CFG.corner - ab.w / 2);
+    if (!p.alive) { p.turret = null; return; }
+    if ((tr.t -= dt) > 0) return;
+    if (tr.n <= 0) { p.turret = null; return; } // (its last shot's smoke has cleared)
+    const ab = ABILITIES.turret, [x, y] = toWorld(p.i, p.u, this.sledFront(p, 0) + CFG.ballRadius + 4);
+    const b = this.extraShot(p, x, y, (tr.first = tr.first ?? Math.floor(rand(0, 3))) + ab.shots - tr.n, ab.speed, ab.life);
+    tr.shot = [b.vx, b.vy]; // (the 3D barrel turns to it)
+    tr.flash = 0.2;
+    tr.n--; tr.t = ab.gap;
+    this.burst(x, y, ab.color, 14, 240);
+    this.shake = Math.max(this.shake, 3);
+    Sound.smash(p.human ? 0.9 : 0.4);
   }
 
   // A bolt hits p's sled (or its push wave, `push`; `release` fires a bolt its magnet was holding).
-  // (cu: which of p's sleds it hit, see sledCenters)
   paddleHit(b, p, u, release = false, push = false, cu = p.u) {
+    if (b.fake) { b.temp = 0.001; return; } // (a copy caught by a push: it shatters, see updateBall)
     if (b.frost > 0 && !release) { const fr = this.sky.find(h => h.frostbite && h.pylons); if (fr) fr.frostbite(p, b); } // Frost Shelf: a frosted bolt freezes the sled it touches
     if (!release && !push && cu === p.u && p.magnet > 0 && this.catchBall(b, p, u)) return; // (stuck to its magnet, if there's room)
     const s = SIDES[p.i], A = this.sledArc(p, cu), d = toLocal(p.i, b.x, b.y)[1];
@@ -1924,7 +1918,9 @@ class Match {
     b.charged = false;
     b.glitch = false;
     if (b.heavy > 0) this.unheavy(b);
-    b.wreck = b.volt = false; b.fast = 0; b.frozenT = 0; b.rewind = null;
+    b.wreck = b.volt = false; b.fast = 0; b.frozenT = 0; b.rewind = null; b.love = 0;
+    const royal = b.royal; b.royal = null; // (a Boomerang Heart: a rival's sled only sends it round, see comeBack)
+    b.back = royal != null && !this.sameTeam(royal, p.k) && !(this.boss && this.boss.p === p) ? { by: royal, to: p.k, t: ABILITIES.heart.wait } : null;
     b.ignore = -1;
     // Real bounce off the curved front: the bolt reflects off the curve where it hits (so off-center hits angle it
     // away, the further out the more), and picks up some of the sled's own sideways movement. A push wave shoves
@@ -1932,7 +1928,7 @@ class Match {
     const nu0 = push ? u - A.cu : clamp(u - A.cu, -A.len / 2, A.len / 2);
     const nd0 = push ? Math.max(d - A.cd, 1) : Math.sqrt(A.R * A.R - nu0 * nu0), nl = Math.hypot(nu0, nd0);
     const nu = nu0 / nl, nd = nd0 / nl;
-    const mv = clamp(p.mv || 0, -2400, 2400) * (cu === p.u ? 1 : -1); // the hologram moves mirrored
+    const mv = clamp(p.mv || 0, -2400, 2400);
     let vd = b.vx * s.nx + b.vy * s.ny, vu = b.vx * s.tx + b.vy * s.ty;
     const vn = vu * nu + vd * nd;
     if (vn < 0) { vu -= 2 * vn * nu; vd -= 2 * vn * nd; } // coming at the curve: mirror it off the surface
@@ -1972,12 +1968,15 @@ class Match {
       sp *= 1.5;
       this.burst(b.x, b.y, '#ffd700', 16, 240);
     }
+    let fakes = false;
     if (p.armed) { // a "next hit" ability fires now
       const ab = p.ability, fired = () => this.burst(b.x, b.y, ab.color, 16, 220);
       switch (p.char.ability) {
         case 'curve': b.curve = { home: true, w: 1, t: ab.dur, target: null }; fired(); break; // see homeTurn
         case 'static': b.charged = b.volt = true; sp *= ab.boost; b.fast = ab.boost; fired(); break; // see ballEffects
         case 'glitch': b.glitch = true; fired(); break;
+        case 'heart': b.royal = p.k; b.love = 9; fired(); break; // see comeBack
+        case 'mirror': fakes = true; fired(); break; // (made below, once it's on its way)
         case 'wrecker': b.heavy = ab.dur; b.r = ab.r; b.wreck = true; sp *= ab.boost; b.fast = ab.boost; fired(); this.shake = Math.max(this.shake, 6); break;
       }
     }
@@ -1991,6 +1990,14 @@ class Match {
     if (!push) [b.x, b.y] = toWorld(p.i, A.cu + nu * (A.R + b.r + 0.5), A.cd + nd * (A.R + b.r + 0.5));
     b.rolled = null; // bots get a fresh chance to push it next time it comes their way
     b.owner = p.k;
+    if (fakes) { // Chrome's Mirror Shot: copies on either side of it, or both on one: which one's real never shows
+      const ab = ABILITIES.mirror, set = pick([[-0.42, 0.42], [0.4, 0.8], [-0.4, -0.8]]);
+      for (const a of set.slice(0, ab.fakes)) {
+        const to = clamp(ang + a, -1.25, 1.25), fd = Math.cos(to) * sp, fu = Math.sin(to) * sp;
+        const f = this.spawnBall(b.x, b.y, s.nx * fd + s.tx * fu, s.ny * fd + s.ty * fu, p.k, true);
+        Object.assign(f, { fake: true, temp: ab.life, ignore: p.i, rot: b.rot, fire: b.fire });
+      }
+    }
     this.carryPower(b); // (a cube it was carrying: yours now)
     p.hitFlash = 0.12;
     Sound.paddle(Math.hypot(b.vx, b.vy), p.human ? 1 : 0.55);
@@ -2024,104 +2031,57 @@ class Match {
     return { x, y, dx: (x - ARENA.CX) / l, dy: (y - ARENA.CY) / l };
   }
 
-  // Nova's Wormhole: while it's open, a bolt going into p's goal (up to its warps left) shoots back out just in
-  // front of a rival's goal, flying at it, now p's bolt. True if it warped.
-  warp(i, b) {
-    const p = this.players[i], w = p.wormhole;
-    if (!w || w.t <= 0 || w.left <= 0 || !p.alive) return false;
-    const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal();
-    if (!rivals.length && !boss) return false;
-    const ab = ABILITIES.wormhole;
-    const [ox, oy] = toWorld(i, clamp(toLocal(i, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner), 20);
-    const sp = Math.min(this.speedCap(), Math.max(Math.hypot(b.vx, b.vy), 460));
-    if (boss) { // a boss fight (no rivals): out in front of the boss's open goal, flying straight in
-      b.x = boss.x - boss.dx * 190; b.y = boss.y - boss.dy * 190;
-      b.vx = boss.dx * sp; b.vy = boss.dy * sp;
-    } else {
-      const r = pick(rivals), u = rand(CFG.corner + 70, ARENA.S - CFG.corner - 70), s = SIDES[r.i];
-      [b.x, b.y] = toWorld(r.i, u, 190);
-      b.vx = -s.nx * sp; b.vy = -s.ny * sp; // straight at its goal
+  // Nova's Twin Portals: a bolt that touches one comes out of the other, flying at the open side of a rival's goal, now p's.
+  portalJump(b, dt) {
+    if ((b.portT = Math.max(0, (b.portT || 0) - dt)) > 0) return;
+    for (const p of this.players) {
+      const w = p.wormhole;
+      if (!w) continue;
+      const ab = ABILITIES.wormhole, at = [w.a, w.b].findIndex(([x, y]) => Math.hypot(b.x - x, b.y - y) < ab.r);
+      if (at < 0) continue;
+      const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal(), [x, y] = at ? w.a : w.b;
+      if (!rivals.length && !boss) return;
+      const r = rivals.length ? pick(rivals) : null, [tx, ty] = r ? toWorld(r.i, this.openU(r), 0) : [boss.x, boss.y];
+      const sp = Math.min(this.speedCap() * ab.boost, Math.max(Math.hypot(b.vx, b.vy) * ab.boost, 400)), d = Math.hypot(tx - x, ty - y) || 1;
+      this.burst(b.x, b.y, ab.color, 16, 200);
+      Object.assign(b, { x, y, vx: (tx - x) / d * sp, vy: (ty - y) / d * sp, owner: p.k, curve: null, spin: 0, trail: [], portT: 0.7, ignore: -1, fast: ab.boost, back: null });
+      this.burst(x, y, ab.color, 20, 260);
+      this.rings.push({ x, y, r: 10, max: 110, color: ab.color });
+      Sound.power(p.human ? 1 : 0.5);
+      return;
     }
-    Object.assign(b, { scoring: -1, owner: i, curve: null, spin: 0, trail: [] });
-    w.left--;
-    this.rings.push({ x: ox, y: oy, r: 10, max: 140, color: ab.color }, { x: b.x, y: b.y, r: 10, max: 140, color: ab.color });
-    this.burst(ox, oy, ab.color, 22, 260);
-    this.burst(b.x, b.y, ab.color, 22, 260);
-    this.shake = Math.max(this.shake, 6);
-    Sound.power();
-    return true;
   }
 
-  // Haru's Heart Shield: while it's up, a bolt going into p's goal (up to its blocks left) bounces off the barrier
-  // straight back at the goal of whoever hit it last (a random rival if that was nobody, a teammate or a bot that's
-  // out), now p's bolt. True if it bounced.
-  heartBounce(i, b) {
-    const p = this.players[i], h = p.heart;
-    if (!h || h.left <= 0 || !p.alive) return false;
-    const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal();
-    if (!rivals.length && !boss) return false;
-    const ab = ABILITIES.heart;
-    [b.x, b.y] = toWorld(i, clamp(toLocal(i, b.x, b.y)[0], CFG.corner + 20, ARENA.S - CFG.corner - 20), 24);
-    let tx, ty;
-    if (boss) [tx, ty] = [boss.x, boss.y]; // a boss fight (no rivals): back at the boss's open goal
-    else {
-      const r = rivals.includes(this.players[b.owner]) ? this.players[b.owner] : pick(rivals);
-      [tx, ty] = toWorld(r.i, ARENA.S / 2 + rand(-60, 60), 0);
-    }
-    const sp = Math.min(this.speedCap(), Math.max(Math.hypot(b.vx, b.vy), 480)), d = Math.hypot(tx - b.x, ty - b.y);
-    b.vx = (tx - b.x) / d * sp; b.vy = (ty - b.y) / d * sp;
-    Object.assign(b, { scoring: -1, owner: i, curve: null, spin: 0, trail: [] });
-    if (--h.left <= 0) p.heart = null;
-    this.rings.push({ x: b.x, y: b.y, r: 10, max: 150, color: ab.color });
-    this.burst(b.x, b.y, ab.color, 26, 280);
-    this.shake = Math.max(this.shake, 5);
-    Sound.power();
-    return true;
+  // Haru's Boomerang Heart: a rival blocked it, and its moment's up: round it turns, at the side that rival's sled left open.
+  comeBack(b) {
+    const ab = ABILITIES.heart, p = this.players[b.back.by], q = this.players[b.back.to], boss = b.back.to < 0 && this.bossGoal(); // (to -1: Rustbeard)
+    b.back = null;
+    if (!p || !p.alive || !(boss || q && q.alive)) return;
+    const [tx, ty] = boss ? [boss.x, boss.y] : toWorld(q.i, this.openU(q), -10), sp = Math.min(this.speedCap() * ab.boost, Math.max(Math.hypot(b.vx, b.vy) * ab.boost, 400)), d = Math.hypot(tx - b.x, ty - b.y) || 1;
+    Object.assign(b, { vx: (tx - b.x) / d * sp, vy: (ty - b.y) / d * sp, owner: p.k, curve: null, spin: 0, ignore: -1, fast: ab.boost, love: 1.2 });
+    this.burst(b.x, b.y, ab.color, 22, 240);
+    this.rings.push({ x: b.x, y: b.y, r: 8, max: 90, color: ab.color });
+    Sound.power(p.human ? 1 : 0.5);
   }
 
-  // Rustbeard's Powder Keg rolls along the goal line to where the first bolt headed in will cross it.
+  // Rustbeard's Powder Keg: lobbed into the middle, its fuse burning; when it's out, or a bolt touches it, it bursts into
+  // cannonballs, one for each rival and then round again.
   updateKeg(p, dt) {
-    const g = p.keg;
+    const g = p.keg, ab = ABILITIES.keg;
     if (!g) return;
-    if (!p.alive || (g.t -= dt) <= 0) { p.keg = null; return; }
-    const s = SIDES[p.i];
-    let want = g.u, first = Infinity;
-    for (const b of this.balls) {
-      if (b.held || b.grab || b.inWell > 0) continue;
-      const [u, d] = toLocal(p.i, b.x, b.y), vd = b.vx * s.nx + b.vy * s.ny;
-      if (vd >= -20) continue;
-      const at = u + (b.vx * s.tx + b.vy * s.ty) * d / -vd, t = d / -vd;
-      if (t < first && at > CFG.corner && at < ARENA.S - CFG.corner) { first = t; want = at; }
-    }
-    const step = ABILITIES.keg.speed * dt;
-    g.u = clamp(g.u + clamp(want - g.u, -step, step), CFG.corner + 24, ARENA.S - CFG.corner - 24);
+    if (!p.alive) { p.keg = null; return; }
+    g.t += dt;
+    if (g.t < ab.fly) return;
+    if (g.t < ab.fly + ab.fuse && !this.balls.some(b => !b.held && !b.grab && !(b.inWell > 0) && b.scoring === -1 && Math.hypot(b.x - g.x, b.y - g.y) < ab.r + b.r)) return;
+    const n = Math.floor(rand(0, 3));
+    for (let k = 0; k < ab.balls; k++) this.extraShot(p, g.x, g.y, n + k, ab.speed, ab.life).ignore = -1;
+    p.keg = null;
+    this.rings.push({ x: g.x, y: g.y, r: 16, max: 150, color: ab.color }, { x: g.x, y: g.y, r: 10, max: 100, color: '#ffffff' });
+    this.burst(g.x, g.y, ab.color, 32, 400); this.burst(g.x, g.y, '#ffe066', 16, 290); this.burst(g.x, g.y, '#5a5a66', 14, 180);
+    this.shake = Math.max(this.shake, 8);
+    Sound.smash(p.human ? 1 : 0.6);
   }
 
-  // A bolt going into p's goal sets his keg off: it and every loose bolt within the blast fly at the open side of the
-  // rivals' goals (one each, in turn), fast, now p's bolts. True if it blew.
-  kegBlast(i, b) {
-    const p = this.players[i], g = p.keg;
-    if (!g || !p.alive) return false;
-    const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal();
-    if (!rivals.length && !boss) return false;
-    const ab = ABILITIES.keg, u = clamp(toLocal(i, b.x, b.y)[0], CFG.corner + 20, ARENA.S - CFG.corner - 20), [x, y] = toWorld(i, u, 24);
-    [b.x, b.y] = [x, y];
-    let n = Math.floor(Math.random() * Math.max(1, rivals.length));
-    for (const q of this.balls) {
-      if (q !== b && (q.held || q.grab || q.scoring !== -1 || q.inWell > 0 || q.frozenT > 0 || Math.hypot(q.x - x, q.y - y) > ab.r)) continue;
-      const r = rivals.length ? rivals[n++ % rivals.length] : null, [tx, ty] = r ? toWorld(r.i, this.openU(r), 0) : [boss.x, boss.y];
-      const sp = this.speedCap() * ab.shot, d = Math.hypot(tx - q.x, ty - q.y) || 1;
-      if (q.heavy > 0) this.unheavy(q);
-      q.vx = (tx - q.x) / d * sp; q.vy = (ty - q.y) / d * sp;
-      Object.assign(q, { scoring: -1, owner: i, curve: null, spin: 0, ignore: i, fast: ab.shot, trail: [] });
-    }
-    p.keg = null;
-    this.rings.push({ x, y, r: 16, max: ab.r, color: ab.color }, { x, y, r: 10, max: ab.r * 0.7, color: '#ffffff' });
-    this.burst(x, y, ab.color, 34, 420); this.burst(x, y, '#ffe066', 18, 300); this.burst(x, y, '#5a5a66', 14, 180);
-    this.shake = Math.max(this.shake, 9);
-    Sound.smash(p.human ? 1 : 0.6); Sound.power(p.human ? 1 : 0.5);
-    return true;
-  }
 
   goal(i, b) {
     const p = this.players[i];
@@ -2150,7 +2110,7 @@ class Match {
     // (no words over the field: lightning strikes the battery, see Render3D.animateStrike)
     const by = b.owner >= 0 && b.owner !== i ? this.players[b.owner] : null;
     for (const q of team) { q.ouch = 1.1; q.joy = 0; }
-    if (by && !this.sameTeam(by.i, i)) by.joy = 1.6;
+    if (by && !this.sameTeam(by.i, i)) { by.joy = 1.6; this.kitHeal(by.k); }
     else if (!by && b.owner !== i && this.boss && this.boss.p) this.boss.p.joy = 1.6; // (Rustbeard laughs at his goals)
     // your bot talks: it scored on a rival, or it was hit (worried when it's nearly out); KOs speak in eliminate
     if (p.lives > 0 && by && by.ctrl && !this.sameTeam(by.i, i)) Sound.say('score', this.voice(by));
@@ -2465,7 +2425,7 @@ class Match {
   // True if it touched.
   wreckBounce(b, i, u, d, owner, q) {
     const s = SIDES[i];
-    for (const c of this.sledCenters(q)) {
+    for (const c of [q.u]) {
       const A = this.sledArc(owner, c);
       let nu, nd, pu, pd;
       if (d > A.front && Math.abs(u - A.cu) <= A.len / 2 && Math.hypot(u - A.cu, d - A.cd) < A.R + b.r) { // the bumper
@@ -2827,45 +2787,6 @@ class Match {
           if (neon) { ctx.save(); ctx.shadowColor = p.char.color; ctx.shadowBlur = 16; }
           ctx.fillRect(...localRect(i, g0, g1, -2, neon ? 4 : 2));
           if (neon) ctx.restore();
-        }
-        if (p.wormhole) { // Nova's Wormhole: the goal mouth swirls teal while it's open
-          const [rx, ry, rw, rh] = localRect(i, g0, g1, -4, 34), t = this.time;
-          ctx.save();
-          ctx.globalAlpha = 0.35 + Math.sin(t * 8) * 0.15;
-          ctx.fillStyle = ABILITIES.wormhole.color;
-          ctx.fillRect(rx, ry, rw, rh);
-          ctx.globalAlpha = 0.9;
-          ctx.strokeStyle = '#e6fffa';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([14, 12]);
-          ctx.lineDashOffset = -t * 60;
-          ctx.strokeRect(rx + 3, ry + 3, rw - 6, rh - 6);
-          ctx.restore();
-        }
-        if (p.heart) { // Haru's Heart Shield: a pink barrier across the goal, a heart for each block left
-          const [rx, ry, rw, rh] = localRect(i, g0, g1, -2, 14), ab = ABILITIES.heart;
-          ctx.save();
-          ctx.globalAlpha = 0.6 + Math.sin(this.time * 6) * 0.15;
-          ctx.fillStyle = ab.color;
-          ctx.fillRect(rx, ry, rw, rh);
-          ctx.globalAlpha = 1;
-          for (let k = 0; k < p.heart.left; k++) {
-            const [hx, hy] = toWorld(i, ARENA.S / 2 + (k - (p.heart.left - 1) / 2) * 44, 30);
-            heartShape(ctx, hx, hy, 13 + Math.sin(this.time * 6 + k) * 1.5, '#ffffff');
-          }
-          ctx.restore();
-        }
-        if (p.keg) { // Rustbeard's Powder Keg on the goal line
-          const [kx, ky] = toWorld(i, p.keg.u, 9);
-          ctx.fillStyle = '#7c2a1c'; ctx.beginPath(); ctx.arc(kx, ky, 17, 0, Math.PI * 2); ctx.fill();
-          ctx.lineWidth = 3; ctx.strokeStyle = '#c98f35'; ctx.stroke();
-          ctx.fillStyle = Math.sin(this.time * 14) > 0 ? '#ffffff' : '#ff8a1a'; ctx.beginPath(); ctx.arc(kx, ky, 6, 0, Math.PI * 2); ctx.fill();
-        }
-        if (p.tape && p.shield <= 0) { // Patch's Duct Tape: strips of tape across the goal
-          ctx.fillStyle = ABILITIES.fix.color;
-          ctx.fillRect(...localRect(i, g0, g1, 0, 10));
-          ctx.fillStyle = 'rgba(255,255,255,0.4)';
-          for (let u = g0 + 20; u < g1; u += 60) ctx.fillRect(...localRect(i, u, u + 22, 2, 8));
         }
         if (p.shield > 0) { // force field / Junk Wall: a thick glowing barrier across the goal
           const c = p.char.ability === 'wall' && p.shield <= ABILITIES.wall.dur ? ABILITIES.wall.color : POWERUPS.shield.color;
@@ -3447,16 +3368,20 @@ class Match {
     if (!p.alive || p === this.winner) return; // the winner is drawn by drawVictory
     const len = this.paddleLen(p), half = CFG.paddleThick / 2;
     const vertical = p.i === 1 || p.i === 3, pr = this.pushRadius(p);
-    const tr = p.turret;
-    if (tr) { // Rusty's Scrap Turret: a little rusty block with a dome, just in front of the goal line
-      const ab = ABILITIES.turret, [tx, ty] = toWorld(p.i, tr.u, 8);
-      ctx.fillStyle = tr.flash > 0 ? '#ffffff' : '#5b4636';
-      roundRect(ctx, ...localRect(p.i, tr.u - ab.w / 2, tr.u + ab.w / 2, 0, 16), 5); ctx.fill();
-      ctx.strokeStyle = ab.color;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = ab.color;
-      ctx.beginPath(); ctx.arc(tx, ty, 7, 0, Math.PI * 2); ctx.fill();
+    if (p.turret) { // Rusty's Scrap Launcher, on his sled
+      const [tx, ty] = toWorld(p.i, p.u, CFG.paddleInset);
+      ctx.fillStyle = p.turret.flash > 0 ? '#ffffff' : ABILITIES.turret.color;
+      ctx.beginPath(); ctx.arc(tx, ty, 13, 0, Math.PI * 2); ctx.fill();
+    }
+    if (p.wormhole) for (const [x, y] of [p.wormhole.a, p.wormhole.b]) { // Nova's Twin Portals
+      ctx.strokeStyle = ABILITIES.wormhole.color; ctx.lineWidth = 6; ctx.setLineDash([16, 9]); ctx.lineDashOffset = -this.time * 70;
+      ctx.beginPath(); ctx.arc(x, y, ABILITIES.wormhole.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (p.keg) { // Rustbeard's Powder Keg
+      const f = Math.min(1, p.keg.t / ABILITIES.keg.fly), x = p.keg.x0 + (p.keg.x - p.keg.x0) * f, y = p.keg.y0 + (p.keg.y - p.keg.y0) * f;
+      ctx.fillStyle = '#7c2a1c'; ctx.beginPath(); ctx.arc(x, y, ABILITIES.keg.r, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#c98f35'; ctx.stroke();
+      ctx.fillStyle = Math.sin(this.time * 14) > 0 ? '#ffffff' : '#ff8a1a'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
     }
     if (this.teams) { // 2v2: a glowing bar in the team's color behind the sled
       ctx.fillStyle = TEAMS[p.team].color;
@@ -3466,10 +3391,8 @@ class Match {
       ctx.globalAlpha = 1;
     }
     // each sled: the curved bumper on its front (what bolts bounce off), the sled body behind it, and its push wave.
-    // A Mirror Sled hologram is drawn see-through on the other half of the goal.
-    for (const c of this.sledCenters(p)) {
-      const holo = c !== p.u, A = this.sledArc(p, c), arc = [];
-      ctx.globalAlpha = holo ? 0.45 + Math.sin(this.time * 20) * 0.08 : 1;
+    for (const c of [p.u]) {
+      const A = this.sledArc(p, c), arc = [];
       for (let k = 0; k <= 16; k++) {
         const o = (k / 16 - 0.5) * len;
         arc.push(toWorld(p.i, c + o, A.cd + Math.sqrt(A.R * A.R - o * o)));
@@ -3477,9 +3400,9 @@ class Match {
       ctx.beginPath(); // the steel nose
       arc.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
-      ctx.fillStyle = holo ? ABILITIES.mirror.color : '#4f566b';
+      ctx.fillStyle = '#4f566b';
       ctx.fill();
-      if (!holo) { // a chevron pointing forward, in the bot's color
+      { // a chevron pointing forward, in the bot's color
         const f = (u, d) => toWorld(p.i, c + u, CFG.paddleInset + half + d), k = len / CFG.paddleLen, tip = A.h * 0.55;
         ctx.fillStyle = p.char.color;
         ctx.beginPath();
@@ -3490,14 +3413,14 @@ class Match {
       ctx.beginPath(); // the bumper: a thick band along the curve, lighter along its top
       arc.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.lineCap = 'round';
-      ctx.strokeStyle = holo ? '#ffffff' : p.char.color;
+      ctx.strokeStyle = p.char.color;
       ctx.lineWidth = 7;
       ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.lineCap = 'butt';
-      drawSled(ctx, ...toWorld(p.i, c, CFG.paddleInset), len, CFG.paddleThick, holo ? ABILITIES.mirror.color : p.char.color,
+      drawSled(ctx, ...toWorld(p.i, c, CFG.paddleInset), len, CFG.paddleThick, p.char.color,
         vertical, p.boostT > 0, this.time + p.i);
       if (pr) { // the push wave: a bright arc sweeping out in front
         const [ox, oy] = toWorld(p.i, A.cu, A.cd), s = SIDES[p.i], a0 = Math.atan2(s.ny, s.nx), sw = 0.5 + 0.5 * (A.len / 2) / pr;
@@ -3602,7 +3525,7 @@ class Match {
     if (b.inWell > 0) return; // (inside the Gravity Well)
     if (b.held) this.drawHeld(ctx, b);
     this.drawTrail(ctx, b);
-    const kind = boltKind(b), glowCol = { danger: 'rgba(255,59,47,0.42)', ice: 'rgba(76,201,240,0.35)', tricky: 'rgba(180,108,255,0.35)' };
+    const kind = boltKind(b), glowCol = { danger: 'rgba(255,59,47,0.42)', ice: 'rgba(76,201,240,0.35)', tricky: 'rgba(180,108,255,0.35)', love: 'rgba(255,95,174,0.4)' };
     ctx.fillStyle = kind ? glowCol[kind] : 'rgba(125,249,255,0.18)';
     ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (kind ? 2 : 1.6), 0, Math.PI * 2); ctx.fill();
     // an Overclocked bolt always shows as the orange nut, so the danger reads whatever the skin

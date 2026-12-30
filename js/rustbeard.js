@@ -561,19 +561,6 @@ C.c = { top: ['#17111f', '#05070c'], mid: ['#5a2430', '#161d2a'], bottom: ['#c85
     if (R.puffs) { if (off && !out) { for (const q of R.puffs) q.s.visible = false; } else { if (t > R.puffT) { R.puffT = t + (out ? 0.2 : 0.4); this.rustPuff(R, R.stack, out ? '#1f1b19' : '#857c74', 14 + 8 * H, 42 + 30 * H); } this.rustDrift(R, t, dt); this.rustSparks(R, t, dt, off ? 0 : H, false); } }
     if (R.face && (!play || this.frameNo % 2 || mood !== R.drawn)) { R.drawn = mood; this.rustFace(R, mood, pose.Q, pose.open, t, clamp(pose.turn / 0.6, -1, 1), H); }
   },
-  // Powder Keg (Match.kegBlast): an iron keg rolling along in front of his core, to where the next bolt is headed.
-  placeKegs(m) {
-    m.players.forEach((p, i) => {
-      if (!p.ability || p.char.ability !== 'keg') return; const s = this.sleds[i]; if (!s) return;
-      const o = s.keg = s.keg || this.makeKeg(), g = p.alive && p.keg; o.g.visible = !!g; if (!g) { s.kegU = null; return; }
-      const [x, y] = toWorld(p.i, g.u, 9), n = SIDES[p.i], left = g.t, t = m.time, age = p.ability.dur - left;
-      if (s.kegU == null) { s.kegU = g.u; s.kegR = 0; } s.kegR += (g.u - s.kegU) / 17; s.kegU = g.u;
-      const drop = Math.max(0, 1 - age / 0.35), hot = left < 1.5 ? 1 : 0; o.g.scale.setScalar(1.05);
-      o.g.position.set(x - ARENA.CX, 18 + 90 * drop * drop, y - ARENA.CY); o.g.rotation.set(0, Math.atan2(n.nx, n.ny), 0); o.roll.rotation.set(Math.PI / 2, s.kegR, 0, 'XYZ');
-      const on = Math.sin(t * (10 + 20 * hot)) > 0; o.spark.material.color.set(on ? '#ffffff' : '#ff7a1a'); o.spark.scale.setScalar(on ? 1.3 : 1); o.halo.material.opacity = 0.6 + (on ? 0.25 : 0);
-    });
-  },
-
   // His face, in fire on the dark glass. The spyglass covers the right half: one eye there is, on the left, and the mouth
   // along the bottom, under his moustache.
   rustFace(R, mood, Q, open, t, look, H) {

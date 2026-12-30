@@ -13,9 +13,8 @@
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 4, // bump whenever the match or these messages change: only the same version can play together
-  lib: 'https://cdn.jsdelivr.net/npm/@poki/netlib@0.0.21/dist/legacy.js',
-  sri: 'sha384-SWxvzdosExvp+wJulUmZ65imEzFpJwgOdhN97yRNh6eWKbZJTzWTK3SMe5IBZkTr',
+  v: 5, // bump whenever the match or these messages change: only the same version can play together
+  lib: 'lib/netlib.js', // (@poki/netlib 0.0.21, dist/legacy.js)
   max: 4,
   every: 1 / 20,   // seconds between the host's updates
   replay: 15,      // the most frames a guest plays ahead of the host's last update (a quarter second)
@@ -191,7 +190,7 @@ const Net = {
     if (window.netlib) return Promise.resolve();
     return this.loading || (this.loading = new Promise((ok, no) => {
       const s = document.createElement('script');
-      s.src = NET.lib; s.integrity = NET.sri; s.crossOrigin = 'anonymous';
+      s.src = NET.lib;
       s.onload = ok;
       s.onerror = () => { this.loading = null; s.remove(); no(new Error('library')); };
       document.head.append(s);

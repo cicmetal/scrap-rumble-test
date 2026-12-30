@@ -423,19 +423,15 @@ function drawAbilityIcon(ctx, type, x, y, s) {
       ctx.beginPath(); ctx.moveTo(-s * 0.55, -s * 0.75); ctx.lineTo(0, -s * 0.15); ctx.stroke();
       ctx.beginPath(); ctx.arc(s * 0.15, s * 0.22, s * 0.45, 0, Math.PI * 2); ctx.fill();
       break;
-    case 'mirror': // two sleds facing each other across a dashed line
-      ctx.fillRect(-s * 0.75, -s * 0.12, s * 0.55, s * 0.24);
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(s * 0.2, -s * 0.12, s * 0.55, s * 0.24);
-      ctx.globalAlpha = 1;
-      for (const y of [-0.7, -0.3, 0.3, 0.7]) ctx.fillRect(-s * 0.05, y * s - s * 0.08, s * 0.1, s * 0.16);
+    case 'mirror': // a bolt and its two faint copies
+      ctx.beginPath(); ctx.arc(0, -s * 0.34, s * 0.32, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = s * 0.11;
+      for (const d of [-1, 1]) { ctx.beginPath(); ctx.arc(d * s * 0.42, s * 0.32, s * 0.27, 0, Math.PI * 2); ctx.stroke(); }
       break;
-    case 'wormhole': // a spiral
-      ctx.lineWidth = s * 0.16;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let k = 0; k <= 40; k++) { const a = k * 0.42, r = s * 0.06 + k * s * 0.018; k ? ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r) : ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-      ctx.stroke();
+    case 'wormhole': // two portals and the way between
+      ctx.lineWidth = s * 0.14;
+      for (const d of [-1, 1]) { ctx.beginPath(); ctx.ellipse(d * s * 0.46, 0, s * 0.2, s * 0.56, 0, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.lineWidth = s * 0.1; ctx.setLineDash([s * 0.14, s * 0.12]); ctx.beginPath(); ctx.moveTo(-s * 0.24, 0); ctx.lineTo(s * 0.24, 0); ctx.stroke(); ctx.setLineDash([]);
       break;
     case 'heart': // a heart
       heartShape(ctx, 0, s * 0.1, s * 0.62, '#ffffff');
@@ -723,11 +719,11 @@ const SFX = {
   erupt: { files: ['bh_bfh1_rock_breaking_01', 'bh_bfh1_rock_breaking_03'], vol: 0.5, gap: 0.3, pitch: 0.05, layer: 'thump', key: true },
   land: { files: ['bh_bfh1_metal_falling_02'], vol: 0.35, gap: 0.15, pitch: 0.06 },
   // your bot talks (Sound.say): when you score, knock a rival out, get hit, run low, or lose your teammate
-  sayScore: { files: ['rv_targetdown.wav', 'rv_onemoredown.wav'], vol: 0.5, wet: 0.12, key: true },
-  sayKo: { files: ['rv_targetneutralized.wav'], vol: 0.5, wet: 0.12, key: true },
-  sayHurt: { files: ['rv_ouch.wav', 'rv_thathurt.wav'], vol: 0.5, wet: 0.12, key: true },
-  sayLow: { files: ['rv_projectedlifespanlow.wav'], vol: 0.5, wet: 0.12, key: true },
-  sayAlly: { files: ['rv_allydown.wav'], vol: 0.5, wet: 0.12, key: true },
+  sayScore: { files: ['rv_targetdown', 'rv_onemoredown'], vol: 0.5, wet: 0.12, key: true },
+  sayKo: { files: ['rv_targetneutralized'], vol: 0.5, wet: 0.12, key: true },
+  sayHurt: { files: ['rv_ouch', 'rv_thathurt'], vol: 0.5, wet: 0.12, key: true },
+  sayLow: { files: ['rv_projectedlifespanlow'], vol: 0.5, wet: 0.12, key: true },
+  sayAlly: { files: ['rv_allydown'], vol: 0.5, wet: 0.12, key: true },
   click: { files: ['click_001'], vol: 0.45, wet: 0 },
   buy: { files: ['confirmation_001'], vol: 0.45 },
   cheer: { files: ['confirmation_004'], vol: 0.45 },

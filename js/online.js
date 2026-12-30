@@ -84,12 +84,12 @@ Object.assign(UI, {
       this.dim(ctx, 0.72);
       this.buttons.push({ x: -SCREEN.ex, y: 0, w: W + 2 * SCREEN.ex, h: H, onClick: () => {} });
       this.panel(ctx, W / 2 - 330, 196, 660, 330);
-      this.title(ctx, 'ONLINE PLAY IS ON THE OTHER PAGE', 250, 30);
+      this.title(ctx, Portal.on ? 'ONLINE PLAY IS OFF RIGHT NOW' : 'ONLINE PLAY IS ON THE OTHER PAGE', 250, 30);
       this.small(ctx, 'This page may not connect to other players.', W / 2, 296, '#ffffff', 'center', '19px system-ui, sans-serif');
-      this.small(ctx, 'Open the game here instead, and send your friends the same link:', W / 2, 324, '#ffffff', 'center', '19px system-ui, sans-serif');
-      this.small(ctx, ONLINE_PAGE.replace('https://', ''), W / 2, 362, '#ffcc33', 'center', 'bold 21px system-ui, sans-serif');
-      this.button(ctx, W / 2 - 290, 396, 270, 62, 'OPEN IT', () => this.openOnlinePage(), { color: '#00c853', size: 26 });
-      this.button(ctx, W / 2 + 20, 396, 270, 62, 'COPY LINK', () => this.copyText(ONLINE_PAGE), { color: '#3d5afe', size: 26 });
+      if (!Portal.on) this.small(ctx, 'Open the game here instead, and send your friends the same link:', W / 2, 324, '#ffffff', 'center', '19px system-ui, sans-serif');
+      if (!Portal.on) this.small(ctx, ONLINE_PAGE.replace('https://', ''), W / 2, 362, '#ffcc33', 'center', 'bold 21px system-ui, sans-serif');
+      if (!Portal.on) this.button(ctx, W / 2 - 290, 396, 270, 62, 'OPEN IT', () => this.openOnlinePage(), { color: '#00c853', size: 26 });
+      if (!Portal.on) this.button(ctx, W / 2 + 20, 396, 270, 62, 'COPY LINK', () => this.copyText(ONLINE_PAGE), { color: '#3d5afe', size: 26 });
       this.button(ctx, W / 2 - 70, 470, 140, 40, '◀ BACK', () => this.leaveOnline(), { color: '#2a3166', size: 18 });
     } else if (busy) { // (over everything, with a way out)
       this.dim(ctx, 0.7);
@@ -137,8 +137,8 @@ Object.assign(UI, {
     game.match = null;
     if (room) { game.state = 'online'; this.listedAt = -9; } else game.toTitle();
   },
-  copyLink() {
-    const text = Net.link();
+  async copyLink() {
+    const text = await Portal.invite(Net.code) || Net.link();
     if (navigator.share && Input.touch) navigator.share({ title: 'Scrap Rumble', text: `Join my Scrap Rumble game: ${Net.code}`, url: text }).catch(() => {});
     else this.copyText(text, 'Invite link copied: send it to your friends', `Tell them the code: ${Net.code}`);
   },

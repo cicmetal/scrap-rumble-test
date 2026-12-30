@@ -629,6 +629,7 @@ class Boss {
   goalHit(b) {
     const m = this.m, d = this.def;
     b.eaten = true;
+    if (b.fake) { m.shatter(b); return; } // (a Mirror Shot's copy)
     m.burst(b.x, this.bottom, '#ff9f43', 18, 220);
     if (b.owner < 0) { Sound.wall(); return; } // its own bolt: just swallowed
     const dmg = b.fire ? 2 : 1, p = m.players[b.owner];
@@ -636,6 +637,7 @@ class Boss {
     this.flash = 0.18;
     this.lastBy = b.owner;
     p.dmg += dmg;
+    m.kitHeal(b.owner);
     m.burst(b.x, b.y, d.color, 16, 240);
     m.shake = Math.max(m.shake, 5);
     Sound.goal(0.45); // a big robot: a deeper voice
@@ -1722,6 +1724,14 @@ class CaptainBoss {
 
   hitSled(b, u) {
     const m = this.m, d = this.def;
+    if (b.fake) { m.shatter(b); b.eaten = true; return; }
+    if (b.royal != null) { // (a Boomerang Heart won't be swallowed: it bounces off him, then comes round again)
+      const p = this.p, s = SIDES[p.i], v = Math.hypot(b.vx, b.vy), [, bd] = toLocal(p.i, b.x, b.y), vu = b.vx * s.tx + b.vy * s.ty, vd = Math.max(Math.abs(b.vx * s.nx + b.vy * s.ny), v * 0.5);
+      b.vx = s.nx * vd + s.tx * vu; b.vy = s.ny * vd + s.ty * vu; b.back = { by: b.royal, to: -1, t: ABILITIES.heart.wait }; b.royal = null;
+      if (bd < m.sledFront(p, 0) + b.r) [b.x, b.y] = toWorld(p.i, u, m.sledFront(p, 0) + b.r + 1);
+      m.burst(b.x, b.y, ABILITIES.heart.color, 12, 180); Sound.paddle(v);
+      return;
+    }
     if (b.owner >= 0 && this.ventsOpen()) { // his gold bumper
       if (b.owner === 0) m.ventHits++;
       m.burst(b.x, b.y, '#ffd700', 12, 200);
@@ -1734,6 +1744,7 @@ class CaptainBoss {
   // A bolt went into his goal: swallowed, and if a bot hit it, that's damage.
   goalHit(b, g = 2) {
     const m = this.m, d = this.def, p = this.p;
+    if (b.fake) { this.m.shatter(b); b.eaten = true; return; }
     b.eaten = true;
     const gu = clamp(toLocal(g, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner);
     const [gx, gy] = toWorld(g, gu, 8), [rx, ry] = toWorld(g, gu, 20);
@@ -1748,6 +1759,7 @@ class CaptainBoss {
     by.dmg += dmg;
     by.stats.goals++;
     by.joy = 1.6;
+    m.kitHeal(b.owner);
     p.lifeFlash = 0.5;
     p.ouch = 1.1;
     m.rings.push({ x: rx, y: ry, r: 10, max: 150, color: d.color });
