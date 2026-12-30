@@ -237,7 +237,7 @@ const game = {
   startCup() {
     const sd = Save.data, me = sd.selected;
     const featured = CHARACTERS.find(c => c.unlock && c.unlock.cup === sd.difficulty && c.id !== me);
-    const others = shuffle(CHARACTERS.filter(c => c.id !== me && c !== featured && !hiddenBot(c)));
+    const others = shuffle(CHARACTERS.filter(c => c.id !== me && c !== featured && rosterBot(c)));
     const rivals = [featured, ...others].filter(Boolean).slice(0, 3).map(c => c.id);
     const pts = {};
     for (const id of [me, ...rivals]) pts[id] = 0;
@@ -531,7 +531,7 @@ const game = {
     const nextReady = this.nextDemo && (Render3D.need(this.nextDemo) || this.nextWait > 10);
     if ((!this.demo && nextReady) || (ending && this.demoDim >= 1 && nextReady)) {
       const home = this.nextDemo.home; // (the bot that lives there always plays)
-      const ids = shuffle(CHARACTERS.filter(c => !hiddenBot(c)).map(c => c.id)).sort((a, b) => (b === home) - (a === home)).slice(0, 4);
+      const ids = shuffle(CHARACTERS.filter(rosterBot).map(c => c.id)).sort((a, b) => (b === home) - (a === home)).slice(0, 4);
       this.demo = new Match(ids[0], 1, { rivals: ids.slice(1), stage: this.nextDemo });
       this.nextDemo = null;
       for (const p of this.demo.players) { p.ctrl = null; p.human = false; p.pn = 0; }
@@ -660,7 +660,7 @@ const game = {
       for (const ch of CHARACTERS) {
         const u = ch.unlock || {};
         if (u.stages && sd.stageWins >= u.stages) unlock(ch.id);
-        if (u.boss && m.boss && me.place === 1 && m.stage.boss === u.boss) unlock(ch.id);
+        if (u.boss && m.boss && me.place === 1 && m.stage.boss === u.boss && m.difficulty >= (u.diff || 0)) unlock(ch.id);
       }
       if (m.boss) sd.goldVents += m.ventHits;
     }

@@ -251,7 +251,7 @@ const Render3D = {
 
   // Loaded once, in the background (any extra models besides the bots go in MODELS: key -> file). The ones in a WORLDS
   // entry are an arena's own and load only when that arena is about to be played (need); the rest load at start-up.
-  MODELS: { 'bot:rustbeard': 'bots/rustbeard', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', bolts: 'bolts', arena: 'arena', jungle: 'jungle', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', cove: 'cove', temple: 'temple', vault: 'vault', core: 'core' },
+  MODELS: { 'boss:gunboat': 'bosses/gunboat', 'boss:compactor': 'bosses/compactor', 'boss:junkking': 'bosses/junkking', balls: 'balls', bolts: 'bolts', arena: 'arena', jungle: 'jungle', clockwood: 'clockwood', rescue: 'rescue', foundry: 'foundry', shipyard: 'shipyard', powerplant: 'powerplant', temple: 'temple', vault: 'vault', core: 'core' },
 
   // The jungle models' materials, by their Blender names, swapped for photo-textured ones like the other arenas'
   // surfaces: [Poly Haven surface, tint, roughness, metalness, size of one tile in game units]. The models carry no
@@ -289,7 +289,7 @@ const Render3D = {
     // the Bomb Foundry's (tools/blender/foundry.py): cast iron, painted steel, brass, planks (its rock is crackMat's, its lava lavaMat's)
     FdIron: ['@hull', '#5e606e', 0.45, 0.25, 260], FdIronDark: ['@hull', '#33353f', 0.5, 0.25, 260], FdRed: ['@hull', '#d8442c', 0.5, 0, 300, 1.1], FdOrange: ['@hull', '#ff7e2e', 0.5, 0, 300, 1.12], FdYellow: ['@hull', '#ffc236', 0.5, 0, 300, 1.12],
     FdBrass: ['metal_plate_02', '#ffc458', 0.34, 0.75, 110, 1.15], FdWood: ['wood_planks', '#c08a5c', 0.85, 0, 90],
-    // Rustbeard's Cove's (tools/blender/cove.py): planks, cask staves, sand, warm sea-stack limestone
+    // Rustbeard's Cove's (tools/blender/cove.py; his flagship's are in rustbeard.js): planks, cask staves, sand, warm sea-stack limestone
     Plank: ['wood_planks', '#fff2e0', 0.85, 0, 120], PlankDark: ['weathered_planks', '#e8d8c8', 0.9, 0, 120],
     Stave: ['wood_planks', '#ffe2c0', 0.85, 0, 70], CSand: ['coast_sand_01', '#fff0d0', 1, 0, 160],
     CStone: ['rock_face_03', '#f6dcb0', 0.95, 0, 160], CStoneDark: ['rock_face_03', '#c0a080', 1, 0, 140],
@@ -394,7 +394,7 @@ const Render3D = {
     tick: { tex: 'wood_planks', tile: 0.62, mats: /^Wood/, rough: 0.65, metal: 0, gain: 2.05 } }, // (a wooden cuckoo clock: each wood's own colour tints the planks)
   SLED_SURFACES: { rusty: { tex: 'rusty_metal_02', tile: 0.7, mats: /^(Body|Hull|Plate|Accent|SIron)$/, rough: 0.8, metal: 0.2, gain: 1.9 }, // (a brighter rust: his sled's own colors are dark)
     tick: { tex: 'wood_planks', tile: 0.9, mats: /^(SMahogany|SMaple)$/, rough: 0.6, metal: 0, gain: 2.4 },
-    rustbeard: [{ tex: 'weathered_planks', tile: 1.1, mats: /^(Hull|Plate|RsWood|RsWale)$/, rough: 0.8, metal: 0, gain: 3.6 }, { tex: 'rusty_metal_02', tile: 0.8, mats: /^(RsIron|RsRust)$/, rough: 0.7, metal: 0.15, gain: 4.2 }],
+    rustbeard: [{ tex: 'metal_plate', tile: 0.9, mats: /^(Hull|Plate|RsIron)$/, rough: 0.5, metal: 0.25, gain: 9 }, { tex: 'rusty_metal_02', tile: 0.7, mats: /^(RsRust|RsRed)$/, rough: 0.75, metal: 0.15, gain: 2.6 }], // (his gunboat: black iron and rust, like his flagship)
     rusty__viking: { tex: 'wood_planks', tile: 0.9, mats: /^VOak/, rough: 0.65, metal: 0, gain: 2.2 } }, // (the longship's oak)
   surfacePilot(pilotNode, holder, spec) {
     if (!spec) return;
@@ -457,7 +457,7 @@ const Render3D = {
   // is about to be played (need: the VS splash and the title's background match wait for it), so the start-up download
   // stays small.
   WORLDS: { storm: [['powerplant'], ['rock_face_03', 'snow_02', 'metal_plate_02']], yard: [['shipyard'], ['weathered_planks', 'wood_planks', 'rusty_metal_02', 'rusty_corrugated_iron', 'metal_plate_02']], jungle: [['clockwood'], ['leafy_grass', 'forest_leaves_02', 'rock_face_03', 'weathered_planks', 'wood_planks']], ice: [['rescue'], ['snow_02', 'rock_face_03', 'wood_planks', 'weathered_planks']], lava: [['foundry'], ['rock_face_03', 'snow_02', 'metal_plate_02', 'wood_planks']],
-    pirate: [['cove', 'jungle', 'bot:rustbeard'], ['coast_sand_01', 'weathered_planks', 'wood_planks', 'rusty_metal_02']], /* (the cove's palms are the jungle's) */ space: [['temple'], ['rock_face_03', 'snow_02', 'metal_plate_02']],
+    pirate: [['boss:gunboat'], ['weathered_planks', 'wood_planks', 'rusty_metal_02']], /* (his flagship joins in rustbeard.js) */ space: [['temple'], ['rock_face_03', 'snow_02', 'metal_plate_02']],
     king: [['boss:junkking'], []], gold: [['vault'], []], crusher: [['boss:compactor'], []] },
   worldKeys() { return new Set(Object.values(this.WORLDS).flatMap(w => w[0])); },
   // Ask for a stage's world (models and surfaces); true once it's all in. Without 3D there's nothing to wait for.
@@ -480,7 +480,7 @@ const Render3D = {
     this.modelsAsked = true;
     for (const [k, rep] of [['fx_arc'], ['fx_hex', 1], ['fx_streaks', 1], ['fx_glow'], ['fx_spark'], ['fx_cell'], ['fx_ring']]) this.fxTex(k, !!rep); // (the effect textures, see makeCore)
     const world = this.worldKeys();
-    const jobs = [...Object.entries(this.MODELS).filter(([k]) => !world.has(k)), ...CHARACTERS.map(c => ['bot:' + c.id, 'bots/' + c.id])]; // (Rustbeard comes with his cove: WORLDS)
+    const jobs = [...Object.entries(this.MODELS).filter(([k]) => !world.has(k)), ...CHARACTERS.map(c => ['bot:' + c.id, 'bots/' + c.id])]; // (Rustbeard's own big boat comes with his flagship: WORLDS)
     let left = this.modelsLeft = jobs.length;
     this.modelsTotal = jobs.length;
     const done = () => {
@@ -525,13 +525,12 @@ const Render3D = {
           if (n.material.map) { n.material.map.encoding = THREE.LinearEncoding; this.sharedMaps.add(n.material.map); } // colors as authored, like the rest of the scene
           n.material.userData.shared = true;
           if (key === 'arena') n.material.metalness = Math.min(n.material.metalness, 0.2); // (big flat faces: they'd go black)
-          if (key === 'jungle' || key === 'clockwood' || key === 'rescue' || key === 'foundry' || key === 'shipyard' || key === 'powerplant' || key === 'cove' || key === 'temple' || key === 'vault' || Object.values(this.HOMES).some(h => h.model === key)) n.material = this.jungleMat(n.material); // (photo-textured, see jungleMat)
+          if (key === 'jungle' || key === 'clockwood' || key === 'rescue' || key === 'foundry' || key === 'shipyard' || key === 'powerplant' || key === 'temple' || key === 'vault' || Object.values(this.HOMES).some(h => h.model === key)) n.material = this.jungleMat(n.material); // (photo-textured, see jungleMat)
           n.material.needsUpdate = true;
         });
         const box = new THREE.Box3().setFromObject(o);
         Object.assign(o.userData, { size: box.getSize(new THREE.Vector3()), min: box.min.clone() });
         this.models[key] = o;
-        if (key === 'cove') for (const [t, rx, ry] of this.COVE_GROUNDS) this.surface(t, rx, ry); // (and the cove's)
         if (key === 'boss:junkking') for (const t of ['metal_plate_02', 'rusty_metal_02', 'rusty_corrugated_iron', 'rock_face_03']) this.surface(t); // (the King's)
         fin();
       }, undefined, () => { this.modelFailed[key] = true; fin(); });
@@ -561,7 +560,7 @@ const Render3D = {
       });
       return Object.values(mats);
     };
-    const sledNode = dsrc ? (costume || dsrc.clone(true)).getObjectByName('Sled') : all.getObjectByName('Sled'), pilotNode = (costume || all).getObjectByName('Pilot');
+    const sledNode = dsrc ? (costume || dsrc.clone(true)).getObjectByName('Sled') : (p.char.ship && this.models[p.char.ship] ? this.models[p.char.ship].clone(true) : all).getObjectByName('Sled'), pilotNode = (costume || all).getObjectByName('Pilot');
     const sledMats = own(sledNode), pilotMats = own(pilotNode);
     for (const m of sledMats) if (m.metalness > 0.3) { m.envMap = this.metalEnv(); m.envMapIntensity = 1.2; } // (metal needs something to reflect, or gold and brass go dark)
     if (this.neon) for (const m of sledMats) { // in the dark arena the bumper and armor glow in the bot's color, like the old sleds
@@ -607,7 +606,8 @@ const Render3D = {
     // (the painted eyes sit 38 px either side of the 192 px screen's middle: the headlights' glows go on them)
     const eyeDX = face ? face.w * pilot.scale.x * 38 / 192 : null;
     pilot.userData = { head, headMat, eyeZ: 2, eyeDX, spin, lampHost, model: true, face, fx, creaky: !!this.CREAKY[p.char.id] };
-    const lights = this.lightSled(sledNode, sledMats, sledLights(p.char.id, design));
+    if (fx && fx.furnace) { if (p.char.ship) fx.furnace.boss = true; else fx.furnace = this.rustPilot(pilot, sled); } // (Rustbeard: the boss burns by furnaceCaptain, the bot by rustLive)
+    const lights = p.char.ship ? null : this.lightSled(sledNode, sledMats, sledLights(p.char.id, design));
     const sledFx = this.pilotFx(sledNode, sled); // (a sled's own effect markers: Volt's coils crackling, Rusty's stacks smoking)
     return { sled, pilot, shell, engines, jets, flameMat, lights, sledFx,
       glowMats: sledMats.filter(m => /^(Hull|Plate|Pearl)$/.test(m.name)),
@@ -809,7 +809,7 @@ const Render3D = {
     // whatever's on its head (measuring the head also took in its hidden effects: Patch's beams, Volt's sparks)
     const hd = kit.pilot.userData.head;
     let aim = null, screen = null;
-    hd.traverse(o => { if (o.isMesh && /_Face$/.test(o.name)) screen = o; }); // (named by the export; its material is the live canvas)
+    hd.traverse(o => { if (o.isMesh && /_(Rb)?Face$/.test(o.name)) screen = o; }); // (named by the export; its material is the live canvas)
     if (screen) {
       const fb = new THREE.Box3().setFromObject(screen), fs = fb.getSize(new THREE.Vector3()), size = Math.max(fs.x, fs.y * 1.2) * 1.8;
       aim = { c: fb.getCenter(new THREE.Vector3()), size };
@@ -932,7 +932,7 @@ const Render3D = {
   // bigger studio of its own (made the first time it's needed). The stand-in until the bot has its anime art
   // (ROBOT_ART). { pic, dark }, cached; null until the bots are in.
   wornSkin(id) { const d = sledDesign(id); return fullSkin(id, d) && this.designModel(id, d) ? d : null; }, // (the full skin it's wearing, once its model is in)
-  HERO_FILL: { haru: 0.8, sprocket__steam: 0.74, volt__thunder: 0.8, pixel__ninja: 0.74, chrome__count: 0.66, magna__queen: 0.56, patch__pharaoh: 0.62, spinner__nutcracker: 0.68, tick__professor: 0.66, nova__sun: 0.62 }, // (the wide ones: how much of the picture they fill, so no corner of them fades out; Rivet's tall cap: clear of his name)
+  HERO_FILL: { haru: 0.8, rustbeard: 0.76, sprocket__steam: 0.74, volt__thunder: 0.8, pixel__ninja: 0.74, chrome__count: 0.66, magna__queen: 0.56, patch__pharaoh: 0.62, spinner__nutcracker: 0.68, tick__professor: 0.66, nova__sun: 0.62 }, // (the wide ones: how much of the picture they fill, so no corner of them fades out; Rivet's tall cap: clear of his name)
   heroPics: {},
   heroPic(id) {
     const skin = this.wornSkin(id), hk = id + (skin ? '__' + skin : '');
@@ -990,6 +990,7 @@ const Render3D = {
     if (bot.fx && bot.fx.brain) bot.head.rotation.x = bot.fx.brain.nod;
     if (bot.fx && bot.fx.valor) { bot.head.rotation.x = bot.fx.valor.nod; bot.head.rotation.z = bot.fx.valor.tilt; }
     if (bot.fx && bot.fx.hood) { bot.head.rotation.x = bot.fx.hood.nod; bot.head.rotation.z = bot.fx.hood.tilt; }
+    if (bot.fx && bot.fx.furnace && bot.fx.furnace.R) { bot.head.rotation.x = bot.fx.furnace.nod; bot.head.rotation.z = bot.fx.furnace.tilt; }
     st.r.render(st.scene, st.cam);
     const g = L.g, S = st.S;
     g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S);
@@ -1068,8 +1069,8 @@ const Render3D = {
     plant: { top: '#d08a50', bottom: '#4e3626', cloud: '#9a826a', flame: '#ffa94d', motes: 'smoke', mote: '#6e6052' },
     magnet: { top: '#b06aa8', bottom: '#3a2450', cloud: '#e0a8d8', flame: '#ff5d8f', motes: 'sparks', mote: '#ff9ed0' },
     crusher: { top: '#c44a4a', bottom: '#2e1a2a', cloud: '#8a5a62', flame: '#ff3355', motes: 'embers', mote: '#ff7a7a' },
-    // ground 'cove': a sandy island in a turquoise Caribbean bay, Rustbeard's galleon at anchor (buildCove)
-    pirate: { top: '#2f9fe6', bottom: '#d4f2f4', cloud: '#ffffff', flame: '#ffcf4a', ground: 'cove' },
+    // Rustbeard's flagship: a warship of black iron flying through the dusk (buildFlagship, rustbeard.js)
+    pirate: { top: '#17111f', mid: '#5a2430', bottom: '#c85a30', cloud: '#d08a68', flame: '#ffcf4a', ground: 'home' },
     // ground 'home': one of the later homes (HOMES in arenas.js). The Scrap Dig, Rusty's: a warm late afternoon over the desert
     egypt: { top: '#4a9ad4', mid: '#f4d8a4', bottom: '#f0a868', cloud: '#ffe8c8', flame: '#ffb347', ground: 'home' },
     // ground 'temple': the Eclipse Temple, Nova's home adrift among the stars (buildTemple)
@@ -1089,7 +1090,7 @@ const Render3D = {
   buildBackdrop(m) {
     const bd = this.BACKDROPS[m.stage ? m.stage.theme : 'yard'];
     this.backdrop = null;
-    this.caveWinch = null; // (the Gold Vault's gate winch, set by buildVault)
+    this.deckRoll = 0; this.caveWinch = null; // (the Gold Vault's gate winch, set by buildVault)
     if (this.neon && this.homeOf(m)) return this.neonHome(m); // (Neon World's: Pixel's arcade machine, see arenas.js)
     if (!bd || this.neon) return;
     // the background: a gradient behind everything, and fog in its lower color so far things fade into it
@@ -1107,7 +1108,6 @@ const Render3D = {
     else if (bd.ground === 'shipyard') this.buildShipyard(bd, group);
     else if (bd.ground === 'powerplant') this.buildPowerplant(bd, group);
     else if (bd.ground === 'foundry') this.buildFoundry(bd, group);
-    else if (bd.ground === 'cove') { if (this.models.cove) this.buildCove(bd, group); else this.buildSky(bd, group); }
     else if (bd.ground === 'temple') this.buildTemple(bd, group);
     else if (bd.ground === 'home') this['build' + this.HOMES[m.stage.theme].make](bd, group);
     else if (bd.ground === 'vault') this.buildVault(bd, group);
@@ -1812,178 +1812,6 @@ const Render3D = {
     for (const i of C.islets) i.g.position.y = i.y + 14 * Math.sin(t * 0.33 + i.k);
   },
 
-  // ---------- the cove (Rustbeard's Cove): a sandy island in a Caribbean bay ----------
-
-  COVE_GROUNDS: [['coast_sand_01', 1 / 260, 1 / 260], ['weathered_planks', 1, 1], ['wood_planks', 1, 1]],
-  // the island's shoreline: its radius at angle a. A small island, just a beach ring round the platform (wide enough
-  // for its corner barrels), with two little sandy spits running out behind it (back-left for the shack, back-right
-  // for palms and a cannon); open sea all round. (a: from +x toward +z, the near side; the back is -z, a = -pi/2)
-  coveShore(a) {
-    const lobe = (c, w, h) => h * Math.exp(-(angDiff(a, c) ** 2) / w);
-    const sq = 610 / Math.pow(Math.abs(Math.cos(a)) ** 4 + Math.abs(Math.sin(a)) ** 4, 1 / 4); // (a rounded square hugging the platform)
-    return sq + 30 * Math.sin(a * 3 + 1) + 18 * Math.sin(a * 7 + 2) + 10 * Math.sin(a * 13) + lobe(-2.3, 0.1, 620) + lobe(-0.8, 0.06, 420);
-  },
-
-  // The platform stands on a sandy island in a turquoise bay: shallows fading to deep blue, foam on the shore, glints
-  // drifting over the water; palms, a beach shack, barrels, a treasure chest, a cannon and a rowboat on the sand; an
-  // old wreck on the shoals, sea stacks and Rustbeard's galleon at anchor across the bay, little palm islets far out.
-  buildCove(bd, group) {
-    this.sky.color.set('#f4fbff'); this.sky.groundColor.set('#d8c8a0');
-    this.sun.color.set('#fff4dc');
-    this.scene.fog.near = 3000; this.scene.fog.far = 8000;
-    this.camera.far = 8500; this.camera.updateProjectionMatrix();
-    const G = -60, rnd = this.seeded(5151), full = ARENA.S + 32, F = 6000;
-    // the sea: one big texture (the shallows round the island's shape, the deep beyond), a sheen of glints on top
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(F * 2, F * 2), mat3('#ffffff', { map: this.seaTexture(F), roughness: 0.25, metalness: 0.1,
-      envMap: this.metalEnv(), envMapIntensity: 0.4 }));
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.y = G - 6;
-    sea.receiveShadow = true;
-    group.add(sea);
-    const glints = this.canvasTex('glints', 512, 512, (g, w, h, r) => {
-      g.clearRect(0, 0, w, h);
-      for (let k = 0; k < 260; k++) { // little bright wave crests
-        const x = r() * w, y = r() * h, l = 6 + r() * 22;
-        g.strokeStyle = `rgba(255,255,255,${0.25 + r() * 0.5})`; g.lineWidth = 1 + r() * 1.5; g.lineCap = 'round';
-        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 3, x + l, y); g.stroke();
-      }
-    }, 18, 18);
-    const sheen = new THREE.Mesh(new THREE.PlaneGeometry(F * 2, F * 2), new THREE.MeshBasicMaterial({ map: glints, transparent: true, opacity: 0.4,
-      depthWrite: false, blending: THREE.AdditiveBlending }));
-    sheen.rotation.x = -Math.PI / 2;
-    sheen.position.y = G - 4;
-    sheen.renderOrder = 1;
-    group.add(sheen);
-    this.backdrop.glints = glints;
-    // the island: sand (a darker wet band round its edge) a little above the water
-    const shape = n => {
-      const s = new THREE.Shape();
-      for (let k = 0; k <= n; k++) {
-        const a = k / n * Math.PI * 2, r = this.coveShore(a); // (the shape's y is the world's -z once laid flat)
-        k ? s.lineTo(Math.cos(a) * r, -Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, -Math.sin(a) * r);
-      }
-      return s;
-    };
-    const island = new THREE.Mesh(new THREE.ShapeGeometry(shape(160), 2), mat3('#f4e2bc', { roughness: 1, metalness: 0, side: THREE.DoubleSide, // (mirrored: its faces wind the other way)
-      ...this.surface('coast_sand_01', 1 / 260, 1 / 260) }));
-    island.rotation.x = -Math.PI / 2;
-    island.position.y = G - 0.5;
-    island.receiveShadow = true;
-    group.add(island);
-    const wet = shape(160), inner = new THREE.Path(); // (a band just inside the shore)
-    for (let k = 0; k <= 160; k++) {
-      const a = -k / 160 * Math.PI * 2, r = this.coveShore(a) - 60;
-      k ? inner.lineTo(Math.cos(a) * r, -Math.sin(a) * r) : inner.moveTo(Math.cos(a) * r, -Math.sin(a) * r);
-    }
-    wet.holes.push(inner);
-    const band = new THREE.Mesh(new THREE.ShapeGeometry(wet, 2), new THREE.MeshBasicMaterial({ color: '#7a6040', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-    band.rotation.x = -Math.PI / 2;
-    band.position.y = G;
-    band.renderOrder = 1;
-    group.add(band);
-    // the platform's foot: a planked deck stepping down to the sand
-    const step = box3(full + 190, 26, full + 190, mat3('#c8a888', { roughness: 0.9, metalness: 0, ...this.surface('weathered_planks', 1, 1) }));
-    step.position.y = G + 13;
-    worldUV(step, 140); // (tiles by real size: not squashed down its short sides)
-    group.add(step);
-    this.coveProps(group, G, rnd);
-  },
-
-  // The bay: deep blue far out, shading through blue-green to turquoise shallows round the island (and the shoals
-  // under the wreck), sandy bottom showing through near the shore, a white line of foam at the water's edge.
-  // size: half the sea's width (the texture spans 2 x size, centred on the platform).
-  seaTexture(size) {
-    return this.canvasTex('sea', 1024, 1024, (g, w, h, rnd) => {
-      const k = w / (size * 2), img = g.createImageData(w, h), d = img.data;
-      const deep = [10, 70, 140], mid = [18, 140, 190], shallow = [70, 215, 210], sand = [200, 225, 190];
-      // (the shoreline from a table of angles: worked out for each of the million pixels it froze the VS screen)
-      const N = 4096, shore = new Float32Array(N + 2), half = N / 2; for (let n = 0; n < N + 2; n++) shore[n] = this.coveShore((n - half) / half * Math.PI);
-      const sinX = Float32Array.from({ length: w }, (_, x) => Math.sin((x / k - size) * 0.004));
-      for (let y = 0; y < h; y++) for (let x = 0, wz = y / k - size, sinY = Math.sin(wz * 0.005); x < w; x++) {
-        const wx = x / k - size, f = (Math.atan2(wz, wx) / Math.PI + 1) * half, n = Math.floor(f), dist = Math.sqrt(wx * wx + wz * wz) - (shore[n] + (shore[n + 1] - shore[n]) * (f - n));
-        const shoal = Math.sqrt((wx + 1700) ** 2 + (wz + 900) ** 2) - 420; // (the wreck's shoal)
-        const e = Math.min(dist, shoal + 260) + 60 * sinX[x] * sinY;
-        const [A, B, t] = e < 60 ? [sand, shallow, Math.max(0, e) / 60] : e < 450 ? [shallow, mid, (e - 60) / 390] : [mid, deep, Math.min(1, (e - 450) / 1600)];
-        const i = (y * w + x) * 4;
-        d[i] = A[0] + (B[0] - A[0]) * t; d[i + 1] = A[1] + (B[1] - A[1]) * t; d[i + 2] = A[2] + (B[2] - A[2]) * t; d[i + 3] = 255;
-      }
-      g.putImageData(img, 0, 0);
-      for (let n = 0; n < 900; n++) { // ripples: soft light and dark streaks across the water
-        const x = rnd() * w, y = rnd() * h, l = 8 + rnd() * 30;
-        g.strokeStyle = rnd() < 0.5 ? `rgba(255,255,255,${0.05 + rnd() * 0.08})` : `rgba(0,30,60,${0.05 + rnd() * 0.06})`;
-        g.lineWidth = 1 + rnd() * 2;
-        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 2, x + l, y); g.stroke();
-      }
-      g.lineJoin = 'round';
-      for (const [off, lw, a] of [[18, 10, 0.35], [8, 5, 0.75], [40, 3, 0.25]]) { // the foam lines along the shore
-        g.strokeStyle = `rgba(255,255,255,${a})`; g.lineWidth = lw;
-        g.beginPath();
-        for (let n = 0; n <= 240; n++) {
-          const an = n / 240 * Math.PI * 2, r = (this.coveShore(an) + off + 6 * Math.sin(an * 37)) * k;
-          n ? g.lineTo(w / 2 + Math.cos(an) * r, h / 2 + Math.sin(an) * r) : g.moveTo(w / 2 + Math.cos(an) * r, h / 2 + Math.sin(an) * r);
-        }
-        g.stroke();
-      }
-    });
-  },
-
-  // The cove dressed with the Blender props (tools/blender/cove.py; the palms are the jungle's), each claiming its
-  // patch of ground; nothing tall in front, where it would hide the near goal.
-  coveProps(group, G, rnd) {
-    const inst = { cove: {}, jungle: {} }, Y = new THREE.Vector3(0, 1, 0);
-    const put = (key, name, x, z, s, rot = rnd() * Math.PI * 2, y = G) => {
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(Y, rot), new THREE.Vector3(s, s, s));
-      (inst[key][name] = inst[key][name] || []).push(m);
-    };
-    const own = (key, name, x, z, s, rot = rnd() * Math.PI * 2, y = G) => {
-      const o = this.modelPiece(key, name);
-      if (!o) return null; // (its model isn't in, on a very slow line: the scene is rebuilt once it is)
-      o.position.set(x, y, z); o.rotation.y = rot; o.scale.multiplyScalar(s);
-      group.add(o);
-      return o;
-    };
-    const taken = [], clear = (x, z, r) => taken.every(([a, b, q]) => Math.hypot(x - a, z - b) > q + r);
-    const claim = (x, z, r) => { if (!clear(x, z, r)) return false; taken.push([x, z, r]); return true; };
-    const front = (x, z) => z > 230 && Math.abs(x) < 1000;
-    const onSand = (x, z, m = 120) => Math.hypot(x, z) < this.coveShore(Math.atan2(z, x)) - m;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) taken.push([sx * ARENA.S / 2, sz * ARENA.S / 2, 280]); // (the pillars)
-    taken.push([0, 0, 560]); // (the platform)
-    const face = (x, z) => Math.atan2(-x, -z);
-    // Rustbeard's galleon at anchor across the bay, broadside on; the wreck on its shoal; sea stacks
-    put('cove', 'CShip', 1150, -3300, 0.85, 0.35, G + 60);
-    taken.push([1150, -3300, 900]);
-    own('cove', 'CWreck', -1700, -900, 1.4, 0.9, G - 10);
-    taken.push([-1700, -900, 500]);
-    for (const [x, z, s, n] of [[-2600, -2300, 1.6, 'CRock'], [2400, -2000, 1.3, 'CRock2'], [-3600, -800, 1.1, 'CRock2'], [3300, -900, 1.5, 'CRock'], [1500, -3800, 1.8, 'CRock'], [-1300, -3600, 1.2, 'CRock2']])
-      if (claim(x, z, 260 * s)) put('cove', n, x, z, s, undefined, G - 20);
-    // little palm islets on the horizon
-    for (const [x, z, n] of [[-4200, -3600, 3], [4400, -3300, 4], [-300, -5200, 5], [5200, -800, 2]]) {
-      const islet = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat3('#efd9a8', { roughness: 1, metalness: 0, ...this.surface('coast_sand_01', 1 / 260, 1 / 260) }));
-      islet.scale.set(180 + n * 60, 26, 140 + n * 40); islet.position.set(x, G - 8, z);
-      group.add(islet);
-      for (let j = 0; j < n; j++) put('jungle', 'JPalm', x + (rnd() - 0.5) * n * 60, z + (rnd() - 0.5) * n * 40, 0.9 + rnd() * 0.4);
-    }
-    // on the island: the beach shack out on the back-left spit, a cannon on the back-right one, a chest and barrels
-    // tucked by the platform's back corners; his rowboat afloat off the right shore
-    const at = (a, f) => [Math.cos(a) * this.coveShore(a) * f, Math.sin(a) * this.coveShore(a) * f];
-    for (const [name, [x, z], s, r] of [['CHut', at(-2.42, 0.88), 1.0, 170], ['CCannon', at(-0.7, 0.9), 1.0, 90],
-      ['CBarrels', at(-2.12, 0.8), 0.85, 85], ['CChest', at(-0.95, 0.82), 0.8, 75]])
-      if (onSand(x, z, 40) && claim(x, z, r)) put('cove', name, x, z, s, name === 'CCannon' ? face(x, z) + Math.PI : face(x, z) + rnd() * 0.6 - 0.3);
-    if (claim(1000, 120, 200)) put('cove', 'CBoat', 1000, 120, 1.0, 0.4, G - 12); // (afloat: a little lower, in the water)
-    // palms: clumps on the two spits and a few at the platform's back corners, leaning out over the water
-    const palm = (x, z, s) => {
-      if (!onSand(x, z, 50) || front(x, z) || !claim(x, z, 70 * s)) return;
-      const rr = Math.hypot(x, z), lean = Math.atan2(x, z) - Math.PI / 2; // (the trunk curves toward +x in the model: turned to lean outward)
-      const o = own('jungle', 'JPalm', x, z, s, -lean); if (o) this.backdrop.trees.push({ o, a: Math.atan2(x, z), r: rr });
-    };
-    for (let j = 0; j < 60; j++) {
-      const a = [-2.1, -2.3, -2.55, -0.62, -0.85, -1.0][Math.floor(rnd() * 6)] + (rnd() - 0.5) * 0.3, sh = this.coveShore(a);
-      const rr = 690 + rnd() * Math.max(0, sh - 740), s = 0.85 + rnd() * 0.4;
-      palm(Math.cos(a) * rr, Math.sin(a) * rr, s);
-    }
-    for (const key of ['cove', 'jungle']) this.instanceProps(key, inst[key], group);
-  },
-
   // ---------- the Gold Vault (Nugget's lair) ----------
 
   // Rustbeard's hidden treasure cave (the Gold Vault, Nugget's lair): the arena stands on the wet sand floor of a sea
@@ -2547,7 +2375,7 @@ const Render3D = {
     if (bd.plant) this.updatePowerplant(m, bd.plant);
     if (bd.temple) this.updateTemple(m, bd.temple);
     if (bd.home) this[bd.home.update](m, bd.home);
-    if (bd.glints) bd.glints.offset.set(t * 0.012, Math.sin(t * 0.25) * 0.02); // (the cove's waves drift by)
+    if (bd.storm) this.updateCoveStorm(m, bd, bd.storm);
     if (bd.sand) for (const p of bd.sand) { // the desert: veils of sand stream past on the wind, fading in and out
       p.x += p.v * dt;
       if (p.x > 2200) p.x = -2200;
@@ -2717,11 +2545,10 @@ const Render3D = {
     const jungle = this.jungle = tid === 'jungle'; // (stone, wood and tree stumps instead of the metal pieces)
     const frost = this.frost = tid === 'ice' && !!this.models.rescue; // (frost-split rock and snowy rock pillars)
     const foundry = tid === 'lava' && !!this.models.foundry; // (cast iron, and crucibles brim-full of lava for pillars)
-    const cove = tid === 'pirate' && !!this.models.cove; // (a ship's planking, and giant casks for pillars)
     const space = tid === 'space' && !!this.models.temple; // (the Eclipse Temple: black stone, scrying bowls for pillars)
     const home = this.homeOf(m); // (one of the later homes, see arenas.js)
     const vaultArt = tid === 'gold' && !!this.models.vault; // (the Gold Vault: steel and gold, towers of gold coins for pillars)
-    const rocky = frost || foundry || cove || space || home || vaultArt;
+    const rocky = frost || foundry || space || home || vaultArt;
     const edged = !neon && !jungle && !rocky && !!this.arenaPiece('EdgeSeg');
     if (edged) { // (36 identical modules round the dock: merged, see mergeStatic)
       const pieces = [];
@@ -2732,12 +2559,11 @@ const Render3D = {
       this.mergeStatic(root, pieces);
     }
     // (the stone, rock and plank arenas: textures laid out by real size, see worldUV; tile: game units per tile)
-    const tile = home ? home.tile : jungle ? 150 : frost || vaultArt ? 150 : foundry ? 300 : cove ? 140 : space ? 300 : 0;
+    const tile = home ? home.tile : jungle ? 150 : frost || vaultArt ? 150 : foundry ? 300 : space ? 300 : 0;
     const base = box3(edged ? full : full + 70, 60, edged ? full : full + 70, neon ? mat3(th.rim, { roughness: 0.85 })
       : jungle ? mat3('#c89a6c', { roughness: 0.9, metalness: 0, ...this.surface('weathered_planks', 1, 1) })
       : frost ? mat3('#c4ccd8', { roughness: 0.9, metalness: 0, ...this.surface('rock_face_03', 1, 1) })
       : foundry ? mat3('#565864', { roughness: 0.5, metalness: 0.2, ...this.hullSurface() })
-      : cove ? mat3('#d8c0a8', { roughness: 0.9, metalness: 0, ...this.surface('weathered_planks', 1, 1) })
       : space ? mat3('#6e6698', { roughness: 0.75, metalness: 0.05, ...this.surface('rock_face_03', 1, 1) })
       : home ? this.homeMat(home.base)
       : vaultArt ? mat3('#6a6e7c', { roughness: 0.5, metalness: 0.6, envMap: this.metalEnv(), envMapIntensity: 1, ...this.surface('metal_plate', 1, 1) })
@@ -2759,7 +2585,6 @@ const Render3D = {
       : jungle ? mat3('#f0c896', { roughness: 0.85, metalness: 0, ...this.surface('wood_planks', 1, 1) })
       : frost ? mat3('#eef6fa', { roughness: 0.5, metalness: 0.05, ...this.hullSurface() })
       : foundry ? mat3('#e2542e', { roughness: 0.5, metalness: 0.05, ...this.hullSurface() })
-      : cove ? mat3('#f0dcc4', { roughness: 0.85, metalness: 0, ...this.surface('wood_planks', 1, 1) })
       : space ? mat3('#a8a0dc', { roughness: 0.65, metalness: 0.05, ...this.surface('rock_face_03', 1, 1) })
       : home ? this.homeMat(home.wall)
       : vaultArt ? mat3('#d8a830', { roughness: 0.35, metalness: 0.8, envMap: this.metalEnv(), envMapIntensity: 1.1, ...this.surface('metal_plate_02', 1, 1) })
@@ -2827,7 +2652,7 @@ const Render3D = {
       const jet = !neon && m.stage && m.stage.towers === 'thrusters', jetGlow = jet && this.glow('#78e6ff');
       const tower = neon ? home && this.modelPiece(home.model, home.pillar) : jet ? this.arenaPiece('ThrusterM', { Accent: towerAccent, Glow: jetGlow })
         : jungle ? this.modelPiece('clockwood', 'CkPillar')
-        : frost ? this.modelPiece('rescue', 'RsPillar') : foundry ? this.modelPiece('foundry', 'FdPillar') : cove ? this.modelPiece('cove', 'CPillar')
+        : frost ? this.modelPiece('rescue', 'RsPillar') : foundry ? this.modelPiece('foundry', 'FdPillar')
         : space ? this.modelPiece('temple', 'NvPillar') : home ? this.modelPiece(home.model, home.pillar) : vaultArt ? this.modelPiece('vault', 'GPillar')
         : this.arenaPiece('Pillar', { Accent: towerAccent });
       if (tower) { tower.rotation.y = Math.atan2(Math.cos(a), Math.sin(a)); g.add(tower); }
@@ -4084,21 +3909,21 @@ const Render3D = {
     });
   },
 
-  // How high the corner pillars' decks are (the cove's casks: a ray straight down the middle of the model, which
+  // How high the corner pillars' decks are (his gun turrets: a ray straight down the middle of the model, which
   // misses the lantern pole and the rope coil on top; measured once the model's in; a plain column's 96).
   pillarTop() {
     if (this.pillarTopH != null) return this.pillarTopH;
-    const o = this.models.cove && this.modelPiece('cove', 'CPillar');
+    const o = this.models.flagship && this.modelPiece('flagship', 'FsPillar');
     if (!o) return 96;
     o.updateMatrixWorld(true);
     const rc = new THREE.Raycaster(new THREE.Vector3(0, 1000, 0), new THREE.Vector3(0, -1, 0)), hit = rc.intersectObject(o, true)[0];
     return (this.pillarTopH = hit ? hit.point.y : 96);
   },
-  // A pillar cannon: an iron barrel (pointing along +z) with a muzzle ring on a wooden carriage with two wheels, and
+  // A pillar cannon: an iron barrel (pointing along +z) with a muzzle ring on a rusty iron carriage with two wheels, and
   // a red glow at the muzzle while it aims.
   makePillarGun() {
     const g = new THREE.Group(), iron = mat3('#23252b', { metalness: 0.75, roughness: 0.35 });
-    const wood = mat3('#7a4a26', { roughness: 0.8, ...this.surface('wood_planks', 1.5, 0.6) });
+    const wood = mat3('#8a4a30', { roughness: 0.65, metalness: 0.3, ...this.surface('rusty_metal_02', 0.6, 0.6) });
     const cart = new THREE.Mesh(new THREE.BoxGeometry(30, 12, 34), wood);
     cart.position.y = 10;
     g.add(cart);
@@ -4162,14 +3987,16 @@ const Render3D = {
     return { g, lid, glow, halo };
   },
 
-  // One of Rustbeard's powder kegs: a hooped barrel with a fuse and its spark (a pool, see captainShip).
+  // One of Rustbeard's powder kegs: a rusty iron keg with brass hoops, a fuse and its spark (a pool, see captainShip).
   makeKeg() {
-    const g = new THREE.Group(), wood = mat3('#8a5a30', { roughness: 0.8, ...this.surface('wood_planks', 3, 0.6) }), iron = mat3('#1e2026', { metalness: 0.7, roughness: 0.4 });
+    const g = new THREE.Group(), wood = mat3('#c8583a', { roughness: 0.7, metalness: 0.2, ...this.surface('rusty_metal_02', 1, 0.6) }), iron = mat3('#c98f35', { metalness: 0.7, roughness: 0.35 }), roll = new THREE.Group();
+    g.add(roll);
     const body = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 34, 14), wood);
     const belly = new THREE.Mesh(new THREE.CylinderGeometry(17.5, 17.5, 14, 14), wood);
     body.castShadow = belly.castShadow = true;
-    g.add(body, belly);
-    for (const y of [-11, 11]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(16.6, 16.6, 3, 14), iron); h.position.y = y; g.add(h); }
+    roll.add(body, belly);
+    for (const y of [-11, 11]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(16.6, 16.6, 3, 14), iron); h.position.y = y; roll.add(h); }
+    for (const y of [-17.4, 17.4]) { const h = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 1.4, 14), iron); h.position.y = y; roll.add(h); }
     const spark = new THREE.Mesh(new THREE.SphereGeometry(4.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb030 }));
     spark.position.set(0, 22, 0);
     const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 8, 6), iron);
@@ -4179,7 +4006,7 @@ const Render3D = {
     g.add(fuse, spark, halo);
     g.visible = false;
     this.root.add(g);
-    return { g, spark, halo };
+    return { g, roll, spark, halo };
   },
 
   placeBoss(m) {
@@ -5468,8 +5295,8 @@ const Render3D = {
     });
     const pairs = Object.keys(zaps).sort().map(k => zaps[k]).filter(z => z.a && z.b);
     const lines = Object.keys(fieldAt).sort().map(k => fieldAt[k]).filter(f => f.a && f.b && f.c);
-    const siren = this.sirenFx(pilotNode, holder), cuckoo = this.cuckooFx(pilotNode), tapeEnd = pilotNode.getObjectByName('Part_Tape'), jack = this.jackFx(pilotNode), brain = this.brainFx(pilotNode, holder), lab = this.labFx(pilotNode), hood = this.voidFx(pilotNode, holder), runes = this.runeFx(pilotNode), valor = this.valorFx(pilotNode, holder), captain = this.captainFx(pilotNode), galleon = this.galleonFx(pilotNode), steam = this.steamFx(pilotNode), derby = this.derbyFx(pilotNode), storm = this.stormFx(pilotNode), viking = this.vikingFx(pilotNode), ninja = this.ninjaFx(pilotNode), count = this.countFx(pilotNode), hive = this.hiveFx(pilotNode), mummy = this.mummyFx(pilotNode), toy = this.toyFx(pilotNode), time = this.timeFx(pilotNode), sun = this.sunFx(pilotNode);
-    if (!pairs.length && !emitters.length && !glowAt.length && !auraAt.length && !smokeAt.length && !pixelAt.length && !glintAt.length && !lines.length && !siren && !tapeEnd && !cuckoo && !jack && !lab && !hood && !runes && !valor && !captain && !galleon && !steam && !derby && !storm && !viking && !ninja && !count && !hive && !mummy && !toy && !time && !sun) return null;
+    const siren = this.sirenFx(pilotNode, holder), cuckoo = this.cuckooFx(pilotNode), tapeEnd = pilotNode.getObjectByName('Part_Tape'), jack = this.jackFx(pilotNode), brain = this.brainFx(pilotNode, holder), lab = this.labFx(pilotNode), hood = this.voidFx(pilotNode, holder), runes = this.runeFx(pilotNode), valor = this.valorFx(pilotNode, holder), captain = this.captainFx(pilotNode), galleon = this.galleonFx(pilotNode), steam = this.steamFx(pilotNode), derby = this.derbyFx(pilotNode), storm = this.stormFx(pilotNode), viking = this.vikingFx(pilotNode), ninja = this.ninjaFx(pilotNode), count = this.countFx(pilotNode), hive = this.hiveFx(pilotNode), mummy = this.mummyFx(pilotNode), toy = this.toyFx(pilotNode), time = this.timeFx(pilotNode), sun = this.sunFx(pilotNode), furnace = pilotNode.getObjectByName('Part_Beard') ? {} : null;
+    if (!pairs.length && !emitters.length && !glowAt.length && !auraAt.length && !smokeAt.length && !pixelAt.length && !glintAt.length && !lines.length && !siren && !tapeEnd && !cuckoo && !jack && !lab && !hood && !runes && !valor && !captain && !galleon && !steam && !derby && !storm && !viking && !ninja && !count && !hive && !mummy && !toy && !time && !sun && !furnace) return null;
     const group = new THREE.Group();
     group.scale.setScalar(1 / holder.scale.x); // (game units inside the pilot's scaled group)
     group.visible = false; // (until a match runs it: menu pictures show the bot alone)
@@ -5523,7 +5350,7 @@ const Render3D = {
       glints: glintAt.map(o => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glintMap(), color: '#ffffff', transparent: true,
         blending: THREE.AdditiveBlending, depthWrite: false })); h.visible = false; o.add(h); return { h, o, k: 1 / holder.scale.x, at: -9 }; }), glintT: 1,
       vain: this.vainFx(pilotNode), field, hook: pilotNode.getObjectByName('Part_Hook') || pilotNode.getObjectByName('Part_Antenna'), junk: pilotNode.getObjectByName('Part_Junk'),
-      siren, tapeEnd, cuckoo, jack, brain, lab, hood, runes, valor, captain, galleon, steam, derby, storm, viking, ninja, count, hive, mummy, toy, time, sun };
+      siren, tapeEnd, cuckoo, jack, brain, lab, hood, runes, valor, captain, galleon, steam, derby, storm, viking, ninja, count, hive, mummy, toy, time, sun, furnace };
   },
 
   // Patch's ambulance siren (patch4.py: 'Part_Siren', the mirror inside 'Part_SirenSpin', the red glass 'Siren', a
@@ -7328,6 +7155,7 @@ const Render3D = {
     if (fx.toy) this.updateToy(fx, t, off, p);
     if (fx.time) this.updateTime(fx, t, off, p);
     if (fx.sun) this.updateSun(fx, t, off, p);
+    if (fx.furnace) this.updateFurnace(fx, t, off, p, down); // (Rustbeard as a bot: rustbeard.js)
     if (fx.tapeEnd && !off) { // (Patch's loose end of duct tape fluttering off the back of his head; wilder when he boosts)
       const k = p && (p.boostT > 0 || p.ouch > 0) ? 1.8 : 1;
       fx.tapeEnd.rotation.x = k * (0.18 * Math.sin(t * 11) + 0.07 * Math.sin(t * 17.3));
@@ -7640,7 +7468,7 @@ const Render3D = {
       if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
       const pp = ec ? ec.p : ct ? ct.p : cp, ll = ec ? ec.l : ct ? ct.l : cl;
       this.camera.position.set(pp.x, pp.y, pp.z); // (no screen shake: it's been removed)
-      this.camera.lookAt(ll.x, ll.y, ll.z);
+      this.camera.lookAt(ll.x, ll.y, ll.z); if (this.deckRoll) this.camera.rotateZ(this.deckRoll); // (aboard Rustbeard's flagship: she rolls)
     }
     const tl = m.tilt; // the vault floor really tips (bolts roll the same way in the game)
     const tk = m.stage && m.stage.thunder ? THUNDER.look : 0.09; // (the Thunder Works' dock lurches further)
@@ -7696,6 +7524,7 @@ const Render3D = {
     m.players.forEach((p, i) => this.placeSled(m, p, this.sleds[i]));
     this.animateWrecks(m);
     this.animatePowers(m);
+    this.placeKegs(m); // (Rustbeard's Powder Keg: rustbeard.js)
     if (this.vaultParts) this.animateVault(m);
 
     while (this.bolts.length < m.balls.length) this.bolts.push(this.makeBolt());
@@ -8089,6 +7918,7 @@ const Render3D = {
     if (bot.fx && bot.fx.hood) bot.fx.hood.flip = ux;
     if (bot.fx && bot.fx.valor) bot.fx.valor.flip = ux;
     if (bot.fx && bot.fx.captain) bot.fx.captain.flip = ux;
+    if (bot.fx && bot.fx.furnace) bot.fx.furnace.flip = ux;
     if (kit && kit.sledFx && kit.sledFx.steam) kit.sledFx.steam.flip = ux; // (which way its wheels roll)
     if (kit && kit.sledFx && kit.sledFx.derby) kit.sledFx.derby.flip = ux;
     if (bot.fx && bot.fx.jack) bot.fx.jack.flip = ux; // (which way along the wall his left is)
@@ -8113,6 +7943,7 @@ const Render3D = {
     if (bot.fx && bot.fx.time) { bot.head.rotation.x += bot.fx.time.nod; bot.head.rotation.z += bot.fx.time.tilt; } // (Professor Backwhen)
     if (bot.fx && bot.fx.toy) { bot.head.rotation.x += bot.fx.toy.nod; bot.head.rotation.z += bot.fx.toy.tilt; } // (General Crackjaw, ticking)
     if (bot.fx && bot.fx.hood) { bot.head.rotation.x += bot.fx.hood.nod; bot.head.rotation.z += bot.fx.hood.tilt; }
+    if (bot.fx && bot.fx.furnace && bot.fx.furnace.R) { bot.head.rotation.x += bot.fx.furnace.nod; bot.head.rotation.z += bot.fx.furnace.tilt; }
     if (bot.face) this.paintFace(bot.face, p, t, win ? 0 : clamp(look / 1.2, -1, 1), win);
     // powered down: the whole wreck's paint dims to half (its own materials, from their colors when it went down)
     if (downK > 0) {

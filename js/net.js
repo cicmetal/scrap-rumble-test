@@ -13,7 +13,7 @@
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 3, // bump whenever the match or these messages change: only the same version can play together
+  v: 4, // bump whenever the match or these messages change: only the same version can play together
   lib: 'https://cdn.jsdelivr.net/npm/@poki/netlib@0.0.21/dist/legacy.js',
   sri: 'sha384-SWxvzdosExvp+wJulUmZ65imEzFpJwgOdhN97yRNh6eWKbZJTzWTK3SMe5IBZkTr',
   max: 4,
@@ -406,7 +406,7 @@ const Net = {
       const k = team ? order[p.team].shift() : [0, 2, 1, 3][n]; // (free for all: two players face to face)
       seats[k] = { pid: p.id, pn: n + 1, bot: p.bot, design: p.design, ball: p.ball, name: p.name };
     });
-    const spare = shuffle(CHARACTERS.filter(c => !hiddenBot(c) && !this.players.some(p => p.bot === c.id)));
+    const spare = shuffle(CHARACTERS.filter(c => rosterBot(c) && !this.players.some(p => p.bot === c.id)));
     for (let k = 0; k < 4; k++) if (!seats[k]) seats[k] = { pid: null, pn: 0, bot: spare.pop().id };
     const go = { t: 'go', n: (this.lastN || 0) + 1, arena: R.arena >= 0 ? R.arena : Math.floor(Math.random() * VERSUS_ARENAS().length),
       diff: R.bots >= 0 ? R.bots : 1, lives: R.lives, noBots: R.bots < 0 && !team, team, seats };

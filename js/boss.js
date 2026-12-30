@@ -1134,6 +1134,8 @@ class CaptainBoss {
     this.course = { t: def.course ? def.course.every[m.difficulty] : 0, hits: 0 }; // until he next changes course
     this.kegs = [];      // powder kegs in the air or on the deck: { x, y, x0, y0, tx, ty, t, landed }
     this.kegT = 3;       // until he next lobs some (phase 2)
+    this.wave = null;    // a wave washing over the deck (phase 2): { dir: 1 left to right or -1, t: seconds (warning first), x: its crest }
+    this.waveT = def.waves ? def.waves.first : 0;
     this.chest = null;   // his treasure chest on the field (phase 2, once): { x, y, x0, y0, tx, ty, t, landed, hits, life, sink }
     this.kick = 0;       // his ship's recoil from a shot (1 just fired, easing to 0)
     this.sayT = 0;       // no taunt before this time
@@ -1416,6 +1418,7 @@ class CaptainBoss {
     }
     if (this.docked) {
       if (d.kegs) this.tickKegs(dt);
+      if (d.waves) this.tickWaves(dt);
       this.tickGuns(dt);
     }
     if (this.chestDue > 0 && (this.chestDue -= dt) <= 0 && this.hp > 0) this.dropChest();
@@ -1434,10 +1437,70 @@ class CaptainBoss {
     if (this.cannon.aim) return 'His cannon is aiming!';
     const aiming = this.guns.filter(g => g.aim).length;
     if (aiming) return aiming > 1 ? 'CROSSFIRE! Two bolts coming' : 'A cannon is aiming at your core!';
+    if (this.wave) return 'A squall is sweeping the deck!';
     if (this.guns.length && this.guns.every(g => g.out > 0)) return 'Both cannons are out!';
     if (this.volley) return 'VOLLEY! Bolts incoming';
     if (this.dest != null) return `Changing course: ${['', 'left', 'top', 'right'][this.dest]} wall`;
     return `Hold: ${this.hold.length} / ${this.def.hold} bolts`;
+  }
+
+  // ---------- waves over the deck (phase 2, the storm) ----------
+
+  // Foam wells up at one side as a warning, then a wave rolls across to the other. Bolts in it are carried sideways at the
+  // speed they had, always still going up or down the field; kegs on the deck float along. Sleds ride it out.
+  tickWaves(dt) {
+    const m = this.m, wd = this.def.waves, { L, R } = ARENA;
+    if (this.phase < 2) return;
+    const w = this.wave;
+    if (!w) {
+      if ((this.waveT -= dt) > 0) return;
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      this.wave = { dir, t: 0, x: dir > 0 ? L - wd.w : R + wd.w };
+      m.notice(dir > 0 ? 'SQUALL FROM THE LEFT!' : 'SQUALL FROM THE RIGHT!', '#7fd8ff');
+      this.tip('waves', dir > 0 ? L + 90 : R - 90, ARENA.CY, 30, 'SQUALLS', 'A bank of storm cloud sweeps the deck and carries the bolts sideways. Your sled holds firm!', '#7fd8ff');
+      Sound.power(0.35);
+      return;
+    }
+    const was = w.t;
+    w.t += dt;
+    if (w.t < wd.warn) return;
+    if (was < wd.warn) { for (let k = 0; k < 5; k++) m.burst(w.dir > 0 ? L + 12 : R - 12, ARENA.T + 120 + k * (ARENA.S - 240) / 4, '#eaf8ff', 8, 220); Sound.wall(260); }
+    const f = (w.t - wd.warn) / wd.cross, from = w.dir > 0 ? L - wd.w / 2 : R + wd.w / 2;
+    w.x = from + w.dir * (ARENA.S + wd.w) * f;
+    if (f >= 1) { this.wave = null; this.waveT = wd.every[m.difficulty]; return; }
+    for (const b of m.balls) {
+      if (b.held || b.grab || b.scoring !== -1 || Math.abs(b.x - w.x) > wd.w / 2) continue;
+      const sp = Math.max(260, Math.hypot(b.vx, b.vy)), min = sp * 0.4, up = b.vy < 0 ? -1 : 1;
+      b.vx = clamp(b.vx + w.dir * wd.push * dt, -sp, sp);
+      let vy = up * Math.sqrt(Math.max(0, sp * sp - b.vx * b.vx));
+      if (Math.abs(vy) < min) { vy = up * min; b.vx = Math.sign(b.vx || w.dir) * Math.sqrt(sp * sp - min * min); }
+      b.vy = vy;
+      b.curve = null;
+    }
+    for (const g of this.kegs) if (g.landed && Math.abs(g.x - w.x) < wd.w / 2) g.tx = g.x = clamp(g.x + w.dir * 170 * dt, L + 120, R - 120);
+  }
+  // On the floor: foam welling up along the side it's coming from, with arrows the way it'll go; then the deck shining wet behind it.
+  drawWaves(ctx) {
+    const w = this.wave, wd = this.def.waves;
+    if (!w) return;
+    const { L, T, S } = ARENA, t = this.m.time, d = w.dir, edge = d > 0 ? L : L + S;
+    ctx.save();
+    if (w.t < wd.warn) {
+      const k = w.t / wd.warn, g = ctx.createLinearGradient(edge, 0, edge + d * (50 + 70 * k), 0);
+      g.addColorStop(0, `rgba(190,238,255,${0.35 + 0.4 * k})`); g.addColorStop(1, 'rgba(120,205,240,0)');
+      ctx.fillStyle = g; ctx.fillRect(d > 0 ? L : L + S - 130, T + 60, 130, S - 150);
+      ctx.strokeStyle = '#eaf9ff'; ctx.lineWidth = 8; ctx.lineCap = ctx.lineJoin = 'round';
+      for (let r = 0; r < 3; r++) for (let n = 0; n < 3; n++) { // chevrons running the way it'll go
+        const a = (t * 1.6 + n / 3) % 1, x = edge + d * (40 + a * 130), y = T + S * (0.28 + r * 0.22);
+        ctx.globalAlpha = Math.sin(a * Math.PI) * (0.45 + 0.4 * k);
+        ctx.beginPath(); ctx.moveTo(x - d * 12, y - 20); ctx.lineTo(x + d * 8, y); ctx.lineTo(x - d * 12, y + 20); ctx.stroke();
+      }
+    } else {
+      const x0 = clamp(w.x, L, L + S), g = ctx.createLinearGradient(x0, 0, x0 - d * 260, 0);
+      g.addColorStop(0, 'rgba(20,70,100,0.42)'); g.addColorStop(1, 'rgba(20,70,100,0)');
+      ctx.fillStyle = g; const a = clamp(x0 - d * 260, L, L + S); ctx.fillRect(Math.min(a, x0), T, Math.abs(x0 - a), S);
+    }
+    ctx.restore();
   }
 
   // ---------- the hold and the broadside ----------
@@ -1501,6 +1564,7 @@ class CaptainBoss {
     this.broad = null;
     this.kegs.length = 0;
     this.volley = null;
+    this.wave = null;
   }
 
   shotSpeed(mult) {
@@ -1674,6 +1738,7 @@ class CaptainBoss {
     const gu = clamp(toLocal(g, b.x, b.y)[0], CFG.corner, ARENA.S - CFG.corner);
     const [gx, gy] = toWorld(g, gu, 8), [rx, ry] = toWorld(g, gu, 20);
     m.burst(gx, gy, d.color, 22, 260);
+    if (b.owner >= 0) m.burst(gx, gy, '#8a5a34', 16, 300); // (splinters)
     if (b.owner < 0) { Sound.wall(); return; } // nobody's bolt: no damage
     const dmg = b.fire ? 2 : 1, by = m.players[b.owner];
     this.hp = Math.max(0, this.hp - dmg);
@@ -1840,6 +1905,7 @@ class CaptainBoss {
 
   draw(ctx, body = true) {
     if (this.hp <= 0) return;
+    this.drawWaves(ctx);
     this.drawKegs(ctx, body);
     this.drawChest(ctx, body);
     this.drawWarnings(ctx);

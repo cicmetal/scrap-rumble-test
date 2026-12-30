@@ -183,61 +183,24 @@ const Floors = {
       this.grit(f, 3200);
     },
 
-    // Rustbeard's Cove: a ship's deck. Long planks running across in staggered rows, tarred seams, grain, knots and
-    // nail heads, sun-bleached and salt-stained, with a compass rose painted in the middle.
+    // Rustbeard's flagship: her main deck, plates of black iron run with rust, a warship's rivets; his mark set in the middle in worn
+    // brass, a burning anchor, with a furnace's glow showing dimly through the slots round it.
     pirate(f) {
-      const { g, b, S, rnd } = f, rows = 20, h = S / rows, woods = ['#8a6440', '#7d5a38', '#946b44', '#80603e', '#735234'];
-      for (let r = 0; r < rows; r++) {
-        let x = -rnd() * 200;
-        while (x < S) {
-          const w = 170 + rnd() * 190, x0 = Math.max(0, x), x1 = Math.min(S, x + w), y = r * h;
-          g.fillStyle = this.shade(woods[Math.floor(rnd() * woods.length)], (rnd() - 0.5) * 0.12); g.fillRect(x0, y, x1 - x0, h);
-          b.fillStyle = '#8a8a8a'; b.fillRect(x0, y, x1 - x0, h);
-          for (let k = 0; k < 5; k++) { // the grain: long thin streaks along the plank
-            const gy = y + 3 + rnd() * (h - 6), gx = x0 + rnd() * (x1 - x0) * 0.4, gl = (x1 - x0) * (0.3 + rnd() * 0.6);
-            g.strokeStyle = `rgba(40,22,10,${0.12 + rnd() * 0.14})`; g.lineWidth = 0.8 + rnd() * 1.2;
-            g.beginPath(); g.moveTo(gx, gy); g.bezierCurveTo(gx + gl * 0.3, gy + (rnd() - 0.5) * 4, gx + gl * 0.7, gy + (rnd() - 0.5) * 4, gx + gl, gy + (rnd() - 0.5) * 3); g.stroke();
-          }
-          if (rnd() < 0.35) { // a knot
-            const kx = x0 + 20 + rnd() * Math.max(1, x1 - x0 - 40), ky = y + h / 2 + (rnd() - 0.5) * h * 0.4;
-            g.fillStyle = 'rgba(50,28,12,0.55)'; g.beginPath(); g.ellipse(kx, ky, 6 + rnd() * 4, 3 + rnd() * 2, 0, 0, Math.PI * 2); g.fill();
-            g.strokeStyle = 'rgba(50,28,12,0.25)'; g.lineWidth = 1; g.beginPath(); g.ellipse(kx, ky, 11, 5.5, 0, 0, Math.PI * 2); g.stroke();
-          }
-          g.fillStyle = 'rgba(255,240,210,0.07)'; g.fillRect(x0, y, x1 - x0, 2.5); // (a sunlit edge)
-          for (const nx of [x0 + 9, x1 - 9]) if (nx > 4 && nx < S - 4) for (const ny of [y + h * 0.3, y + h * 0.7]) this.rivet(f, nx, ny, 2.2);
-          if (x + w < S) { g.fillStyle = '#2a1a10'; g.fillRect(x + w - 1.5, y, 3, h); b.fillStyle = '#303030'; b.fillRect(x + w - 1.5, y, 3, h); } // (the butt joint)
-          x += w;
-        }
-        g.fillStyle = '#24170e'; g.fillRect(0, r * h - 1.5, S, 3); // the tarred seam between rows
-        b.fillStyle = '#2a2a2a'; b.fillRect(0, r * h - 1.5, S, 3);
-      }
-      this.stains(f, 14, 'rgba(255,250,235,0.10)', 40, 120); // sun-bleached patches
-      this.stains(f, 8, 'rgba(30,18,8,0.18)', 30, 90);       // water and tar stains
-      // the compass rose: rings, eight points (the four main ones long), N in gold
-      const cx = S / 2, cy = S / 2;
-      for (const [c, col, lw] of [[g, 'rgba(242,232,208,0.55)', 3], [b, '#5a5a5a', 3]]) {
-        c.strokeStyle = col; c.lineWidth = lw;
-        for (const rr of [104, 92]) { c.beginPath(); c.arc(cx, cy, rr, 0, Math.PI * 2); c.stroke(); }
-      }
-      for (let k = 0; k < 72; k++) { // ticks round the ring
-        const a = k / 72 * Math.PI * 2, r0 = k % 9 ? 96 : 92;
-        g.strokeStyle = 'rgba(242,232,208,0.45)'; g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * 104, cy + Math.sin(a) * 104); g.stroke();
-      }
-      for (let k = 0; k < 8; k++) {
-        const a = k * Math.PI / 4 - Math.PI / 2, len = k % 2 ? 62 : 128, wd = k % 2 ? 11 : 17;
-        for (const half of [-1, 1]) {
-          const side = a + half * Math.PI / 2;
-          g.fillStyle = half < 0 ? (k === 0 ? 'rgba(214,160,52,0.85)' : 'rgba(236,226,200,0.75)') : (k === 0 ? 'rgba(160,110,30,0.85)' : 'rgba(150,40,40,0.6)');
-          g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); g.lineTo(cx + Math.cos(side) * wd, cy + Math.sin(side) * wd); g.closePath(); g.fill();
-        }
-        b.fillStyle = '#9c9c9c'; b.beginPath(); b.moveTo(cx + Math.cos(a - 1.57) * wd, cy + Math.sin(a - 1.57) * wd); b.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); b.lineTo(cx + Math.cos(a + 1.57) * wd, cy + Math.sin(a + 1.57) * wd); b.fill();
-      }
-      g.fillStyle = 'rgba(214,160,52,0.9)'; g.beginPath(); g.arc(cx, cy, 7, 0, Math.PI * 2); g.fill();
-      g.font = 'bold 26px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(214,160,52,0.85)';
-      g.fillText('N', cx, cy - 146);
-      this.scratches(f, 90, 'rgba(255,240,210,0.06)', 60);
-      this.grit(f, 2600, 0.06);
+      const { g, b, S, rnd } = f, c = S / 2, TAU = Math.PI * 2, rows = 6, h = S / rows, tones = ['#3a3739', '#403a39', '#353438', '#45393a'];
+      for (let r = 0; r < rows; r++) for (let x = r % 2 ? -S / 8 : 0; x < S; x += S / 4) { const x0 = Math.max(0, x), w = Math.min(S, x + S / 4) - x0; this.plate(f, x0, r * h, w, h, tones[Math.floor(rnd() * 4)], 0.05); this.rivets(f, x0, r * h, w, h); }
+      this.stains(f, 20, 'rgba(150,66,28,0.16)', 30, 110); this.stains(f, 14, 'rgba(0,0,0,0.3)', 40, 120); // (rust, soot)
+      for (let k = 0; k < 46; k++) { const x = rnd() * S, y = Math.floor(rnd() * rows) * h + 3, l = 26 + rnd() * 80, q = g.createLinearGradient(0, y, 0, y + l); q.addColorStop(0, 'rgba(158,72,30,0.34)'); q.addColorStop(1, 'rgba(158,72,30,0)'); g.fillStyle = q; g.fillRect(x, y, 2 + rnd() * 7, l); } // rust run down from the seams
+      const disc = (r, col, bc) => { g.fillStyle = col; g.beginPath(); g.arc(c, c, r, 0, TAU); g.fill(); b.fillStyle = bc; b.beginPath(); b.arc(c, c, r, 0, TAU); b.fill(); }, ring = (r, w, col, bc) => { for (const [x, k] of [[g, col], [b, bc]]) { x.strokeStyle = k; x.lineWidth = w; x.beginPath(); x.arc(c, c, r, 0, TAU); x.stroke(); } };
+      const q = g.createRadialGradient(c, c, 110, c, c, 178); q.addColorStop(0, 'rgba(255,96,24,0.2)'); q.addColorStop(1, 'rgba(255,96,24,0)'); g.fillStyle = q; g.fillRect(c - 180, c - 180, 360, 360);
+      disc(138, '#2b292d', '#8c8c8c'); ring(136, 6, '#8a6430', '#b4b4b4'); ring(103, 4, '#8a6430', '#a8a8a8');
+      for (let k = 0; k < 24; k++) { const a = (k + 0.5) / 24 * TAU; for (const [x, col, w] of [[g, '#120c0c', 12], [b, '#3c3c3c', 12], [g, '#a8380e', 7], [g, '#e8701c', 3]]) { x.strokeStyle = col; x.lineWidth = w; x.lineCap = 'round'; x.beginPath(); x.arc(c, c, 119.5, a - 0.075, a + 0.075); x.stroke(); } }
+      disc(100, '#242226', '#7c7c7c');
+      // the burning anchor
+      const flame = (x, d) => { x.beginPath(); x.moveTo(c - 50 + d, c + 34); x.bezierCurveTo(c - 78 + d, c - 6, c - 42, c - 26, c - 46, c - 62 + d); x.bezierCurveTo(c - 26, c - 48, c - 20, c - 34, c - 18, c - 22); x.bezierCurveTo(c - 14, c - 54, c - 6, c - 70, c + 8, c - 88 + d * 1.6); x.bezierCurveTo(c + 10, c - 62, c + 26, c - 50, c + 24, c - 24); x.bezierCurveTo(c + 34, c - 32, c + 42, c - 44, c + 46, c - 58 + d); x.bezierCurveTo(c + 46, c - 28, c + 76 - d, c - 6, c + 50 - d, c + 34); x.quadraticCurveTo(c, c + 78 - d, c - 50 + d, c + 34); x.closePath(); };
+      g.fillStyle = 'rgba(196,72,24,0.72)'; flame(g, 0); g.fill(); g.fillStyle = 'rgba(232,130,40,0.55)'; flame(g, 13); g.fill(); b.fillStyle = '#929292'; flame(b, 0); b.fill();
+      for (const [x, col, w] of [[g, '#171417', 21], [g, '#c79a4c', 12], [b, '#c4c4c4', 14]]) { x.strokeStyle = col; x.lineWidth = w; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(c, c - 40); x.lineTo(c, c + 58); x.moveTo(c - 30, c - 24); x.lineTo(c + 30, c - 24); x.moveTo(c - 48, c + 18); x.quadraticCurveTo(c - 38, c + 58, c, c + 60); x.quadraticCurveTo(c + 38, c + 58, c + 48, c + 18); x.stroke(); x.beginPath(); x.arc(c, c - 53, 12, 0, TAU); x.stroke(); }
+      g.strokeStyle = 'rgba(255,236,190,0.4)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(c - 3, c - 36); g.lineTo(c - 3, c + 52); g.stroke();
+      this.scratches(f, 130, 'rgba(255,240,225,0.07)', 90); this.grit(f, 3200, 0.07);
     },
 
     // Sky Foundry: poured concrete slabs, oil, painted walkway edges, floor grates

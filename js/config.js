@@ -73,7 +73,7 @@ const COPYRIGHT = `© 2026 ${STUDIO}. All rights reserved.`;
 
 // Junkyard bots, each riding a hover sled. Bots are never bought: one without `unlock` is
 // playable from the start. unlock: { cup: n } win the Scrap Cup on difficulty n (that cup's featured rival),
-// { boss: id } win that boss stage, { stages: n } win n cup stages in total, { vault: true } win the secret Gold Vault.
+// { boss: id } win that boss stage (diff: n: on difficulty n or harder), { stages: n } win n cup stages in total, { vault: true } win the secret Gold Vault.
 // Stats are multipliers: speed (sled speed), size (sled length), boost (recharge rate), power (how hard hits are).
 // ability: the bot's own special move (see ABILITIES), usable whenever it has recharged.
 const CHARACTERS = [
@@ -90,6 +90,7 @@ const CHARACTERS = [
   { id: 'nugget',   name: 'Nugget',   color: '#ffd23f', tag: 'Found at the bottom of the vault', ability: 'gold', speed: 1.08, size: 1.06, boost: 1.15, power: 1.10, unlock: { vault: true } },
   { id: 'nova',     name: 'Nova',     color: '#a970ff', body: '#3f4fa8', tag: 'Comes back every day', ability: 'wormhole', speed: 1.02, size: 1.00, boost: 1.15, power: 1.00, unlock: { daily: true } },
   { id: 'haru',     name: 'Haru',     color: '#ff7eb6', body: '#eef1f8', tag: 'The princess of the scrapyard', ability: 'heart', speed: 1.04, size: 1.00, boost: 1.10, power: 1.05, unlock: { haru: true } },
+  { id: 'rustbeard', name: 'Rustbeard', color: '#b3202c', body: '#7c1c18', tag: 'Terror of the Scrap Seas', ability: 'keg', speed: 0.94, size: 1.12, boost: 0.95, power: 1.10, unlock: { boss: 'captain', diff: 1 } },
 ];
 
 // Shop cosmetics: looks only, never stats. Every bot has a signature ball (made in Blender, named after the bot; each of its
@@ -178,6 +179,7 @@ const SLED_LIGHTS = {
     tick:     { style: 'clock',    cols: ['#ffd98a', '#ff9f3a'], also: ['SBrass'] },            // ticks every second, chimes on a hit
     spinner:  { style: 'marquee',  cols: ['#ff3a1a', '#ffd24a'], also: ['SBlade', 'SGold'] },   // circus bulbs: every other one blinks; a hit flashes them all, ta-da
     nugget:   { style: 'electric', cols: ['#ffe27a', '#3dff9a'], also: ['SLiquid'] },          // his lab: green current
+    rustbeard: { style: 'ember',   cols: ['#ff6a1c', '#ffd24a'], also: ['SLamp'] },             // his furnaces flare
     nova:     { style: 'twinkle',  cols: ['#a970ff', '#4ff0d6'], also: ['SRune', 'SCrystal'] }, // runes and crystals
   },
   designs: {
@@ -234,6 +236,9 @@ const ABILITIES = {
   // curve: flies straight, then once it's `late` from the goal it flies at hooks hard (up to `spin` radians a second)
   // into the side that goal's sled left open as it was hit; it gives up after `dur` seconds
   curve:   { name: 'Curve Ball', color: '#a3e635', cd: 3.5, spin: 11, dur: 2, late: 230, clear: 30, whip: 1.45, info: 'Next hit curves around the sled it flies at', you: 'Your next hit curves around the sled it flies at' },
+  // keg: rolls along the goal line to where the next bolt is headed. The bolt sets it off: that one and every other bolt
+  // within `r` is blasted at the rivals' goals, `shot` times the top speed
+  keg:     { name: 'Powder Keg', color: '#ff8a3a', cd: 28, dur: 6, r: 210, shot: 1.25, speed: 520, info: 'The next bolt at your core blows a keg that blasts bolts at rivals', you: 'For 6s a keg guards your core: it blasts bolts at your rivals' },
   gold:    { name: 'Gold Rush',  color: '#ffd700', cd: 12, dur: 6,   info: 'Every hit is Overclocked for 6s', you: 'For 6s every hit you make is Overclocked: faster, and worth 2 lives' },
 };
 // Ranges used to draw the stat bars on the select screen.
@@ -374,7 +379,7 @@ const THEMES = {
   ice:     { floor: '#4f7898', rim: '#8aa2b8', line: 'rgba(200,240,255,0.18)', accent: '#7ff0e6' }, // (Summit Rescue)
   lava:    { floor: '#34323c', rim: '#5a4a4c', line: 'rgba(0,0,0,0.45)', accent: '#ff7a2f' }, // (the Bomb Foundry)
   crusher: { floor: '#262a36', rim: '#3e4456', line: 'rgba(0,0,0,0.4)',  accent: '#ff3355' },
-  pirate:  { floor: '#7a5a3a', rim: '#4a3224', line: 'rgba(0,0,0,0.3)',  accent: '#ffcf4a' },
+  pirate:  { floor: '#3a3739', rim: '#2a2628', line: 'rgba(0,0,0,0.4)',  accent: '#ffcf4a' },
   storm:   { floor: '#263149', rim: '#3d4f74', line: 'rgba(0,0,0,0.35)', accent: '#7fe0ff' }, // (the Thunder Works)
   magnet:  { floor: '#2c2433', rim: '#5a4660', line: 'rgba(0,0,0,0.4)',  accent: '#ff5d8f' },
   space:   { floor: '#26223c', rim: '#4a4470', line: 'rgba(0,0,0,0.4)',  accent: '#5ae6da' }, // (the Eclipse Temple)
@@ -543,12 +548,13 @@ const BOSSES = {
   // (after warn seconds of aiming; x fast in phase 2). phaseAt: at half health he goes FULL SAIL (faster sled and cannon).
   // A broadside's recoil (broadside.recoil) leaves his sled stuck for a moment: the time to score.
   captain: { name: 'CAPTAIN RUSTBEARD', short: 'Rustbeard', title: 'Terror of the Scrap Seas', color: '#e0313f', sled: true, hp: 30, hpScale: [0.45, 0.8, 1.05], w: 120, h: 30,
-    pilot: { id: 'rustbeard', name: 'Rustbeard', color: '#b3202c', body: '#7c1c18', size: 1.5, speed: 0.9, power: 1.1, boost: 1 },
+    pilot: { ship: 'boss:gunboat', id: 'rustbeard', name: 'Rustbeard', color: '#b3202c', body: '#7c1c18', size: 1.5, speed: 0.9, power: 1.1, boost: 1 },
     snap: 3.2, // (his ship eases in and out of every move far more gently than a sled: it's a heavy ship)
     // how he looks (3D only, the hitbox is the sled's length above): a giant of a pilot, about 3x the others, on his
     // pirate ship (deck: its height and depth scale), standing `lift` higher than a pilot on a sled; hold: how high
     // the bolts in his hold ride (on his deck)
-    giant: { pilot: 3.1, deck: [1, 1], lift: 10, hold: 30 },
+    // (back: how far he leans back in play, so the camera sees his face and not his hat)
+    giant: { pilot: 3.35, deck: [1, 1], lift: 10, hold: 30, back: 0.3 },
     show: { cine: 5.6, rise: 1.7, phase: 1.5, ko: 1.9 }, // (his entrance, and slow motion as he goes FULL SAIL and as he sinks; rise: when his part of it starts, as EPIC's)
     words: { goal: 'Sink his ship before he sinks you!', coop: 'Sink his ship together!', guard: 'The side walls are sealed: just you and him',
       broken: 'is sunk!', board: ['His ship', 'Sunk!', 'Still afloat'] },
@@ -562,6 +568,9 @@ const BOSSES = {
     // kegs (phase 2): every `every` seconds he lobs n powder kegs onto the players' half. Each flies `fly` seconds,
     // burns `fuse` seconds, then blows: bolts within r are flung out at `kick` (or faster)
     kegs: { every: [11, 9.5, 8], n: [1, 2, 2], fly: 0.9, fuse: 2.8, r: 120, kick: 520 },
+    // waves (phase 2, the storm): every `every` seconds a wave w across washes over the deck from one side to the other in
+    // `cross` seconds, after `warn` seconds of foam welling up at that side. It carries bolts along (push: how hard), never a sled
+    waves: { first: 11, every: [13, 11.5, 10], warn: 1.5, cross: 2.2, w: 130, push: 620 },
     // chest (the way into the Gold Vault): as he goes FULL SAIL his treasure chest tumbles off his ship onto the field
     // (flies `fly` seconds). Hit it `hits` times with your own bolts within `life` seconds (it sinks after that) and it
     // bursts open: his treasure map. Beat him as well and the Gold Vault bonus stage comes next in the cup. r: its size.
@@ -572,7 +581,7 @@ const BOSSES = {
     // bolts past the field's usual cap they may fire. `hits` bolts of yours against a cannon's pillar knock it out for
     // `out` seconds. Phase 2: CROSSFIRE, both aim at once, at two different spots, the second firing `cross` seconds after
     guns: { first: 4, every: [7, 6, 5], warn: [1.2, 1.0, 0.85], fast: 0.8, speed: 0.85, over: 2, hits: 3, out: [12, 10, 9], cross: 0.45 },
-    corner: 1.0, coopHp: 2.2, sail: { speed: 1.1, corner: 0.8 }, balls: [2, 3], maxBalls: 8, phaseAt: [0.5], phaseNames: ['', 'PHASE 2: FULL SAIL'], seq: [[], []] },
+    corner: 1.0, coopHp: 2.2, sail: { speed: 1.1, corner: 0.8 }, balls: [2, 3], maxBalls: 8, phaseAt: [0.5], phaseNames: ['', 'PHASE 2: STORM AHEAD!'], seq: [[], []] },
 };
 // Boss attacks. warn: seconds of warning (its name pops up, plus aim lines / target marks) before it happens.
 //   volley: n bolts in a fan.  aimed: one fast bolt at a marked spot on a goal.  rapid: n marked shots in a row.
@@ -630,12 +639,14 @@ const BOSS_SCORE = { survive: 0.15, lastHit: 0.1 };
 
 // The secret bots stay out of sight (no rival, "???" on the select screen) until they're won.
 const hiddenBot = c => !!(c.unlock && (c.unlock.vault || c.unlock.haru)) && !Save.data.unlocked.includes(c.id);
+// Who may turn up as a rival or a partner: not the secret ones, and not Rustbeard before you've won him (he's a boss first).
+const rosterBot = c => !hiddenBot(c) && !(c.unlock && c.unlock.diff !== undefined && !Save.data.unlocked.includes(c.id));
 
 // How a locked bot is won, in words. Pass the save to show progress.
 function unlockText(c, sd) {
   const u = c.unlock || {};
   if (u.cup !== undefined) return `Win the ${AI_LEVELS[u.cup].name} Scrap Cup`;
-  if (u.boss) return `Win the ${bossName(u.boss).replace(/^the /i, '')} boss stage`;
+  if (u.boss) return `Win the ${bossName(u.boss).replace(/^the /i, '')} boss stage${u.diff ? ` on ${AI_LEVELS[u.diff].name} or harder` : ''}`;
   if (u.stages) return `Win ${u.stages} Scrap Cup stages (${Math.min(u.stages, (sd && sd.stageWins) || 0)}/${u.stages})`;
   if (u.vault) return 'A secret bot. Look for gold...';
   if (u.haru) return 'A secret princess. Win every stage of a cup, the secret one too...';

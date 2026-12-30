@@ -74,6 +74,10 @@ function drawBot(ctx, x, y, r, color, lookX = x, lookY = y + 100, id = '') {
       poly([[-0.12, -0.6], [0.02, -1.15], [0.12, -0.6]], steel);
       for (const s of [-1, 1]) poly([[s * 0.85, -0.05], [s * 1.3, -0.3], [s * 1.25, 0.1], [s * 0.85, 0.2]], steel);
       break;
+    case 'rustbeard': // a captain's hat
+      poly([[-1.15, -0.72], [-0.6, -1.12], [0, -1.32], [0.6, -1.12], [1.15, -0.72], [0, -0.6]], '#2b2422');
+      dot(x, top - r * 0.28, r * 0.13, '#efe0ba');
+      break;
     case 'magna': // a horseshoe magnet
       stroke(0.2, '#e63946');
       ctx.lineCap = 'butt';
@@ -181,6 +185,10 @@ function drawBot(ctx, x, y, r, color, lookX = x, lookY = y + 100, id = '') {
       ctx.fillStyle = steel;
       roundRect(ctx, x - r * 0.88, y + r * 0.45, r * 1.76, r * 0.4, r * 0.12); ctx.fill();
       for (const s of [-1, 1]) poly([[s * 0.32 - 0.08, 0.47], [s * 0.32, 0.25], [s * 0.32 + 0.08, 0.47]], '#ffffff');
+      break;
+    case 'rustbeard': // a beard of embers
+      poly([[-0.8, 0.3], [0.8, 0.3], [0.45, 0.95], [0, 1.2], [-0.45, 0.95]], '#7a2a12');
+      for (const [a, b] of [[-0.4, 0.5], [0.1, 0.62], [0.42, 0.48], [-0.12, 0.92]]) dot(x + a * r, y + b * r, r * 0.1, '#ff8a2a');
       break;
     case 'patch': // tape on the head, an eye patch and a bandage
       ctx.save(); ctx.translate(x - r * 0.6, top + r * 0.12);
@@ -453,6 +461,12 @@ function drawAbilityIcon(ctx, type, x, y, s) {
       ctx.beginPath();
       ctx.moveTo(s * 0.62, -s * 0.12); ctx.lineTo(s * 0.18, -s * 0.36); ctx.lineTo(s * 0.4, s * 0.12);
       ctx.fill();
+      break;
+    case 'keg': // a keg with a lit fuse
+      ctx.beginPath(); ctx.moveTo(-s * 0.34, -s * 0.34); ctx.quadraticCurveTo(-s * 0.62, s * 0.14, -s * 0.34, s * 0.64); ctx.lineTo(s * 0.34, s * 0.64); ctx.quadraticCurveTo(s * 0.62, s * 0.14, s * 0.34, -s * 0.34); ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-s * 0.46, -s * 0.04); ctx.lineTo(s * 0.46, -s * 0.04); ctx.moveTo(-s * 0.46, s * 0.34); ctx.lineTo(s * 0.46, s * 0.34); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.34); ctx.quadraticCurveTo(0, -s * 0.62, s * 0.26, -s * 0.6); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.4, -s * 0.64, s * 0.15, 0, Math.PI * 2); ctx.fill();
       break;
     case 'gold': // a sparkle
       ctx.beginPath();

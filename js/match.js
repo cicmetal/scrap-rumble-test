@@ -56,7 +56,7 @@ class Match {
     this.view = net ? net.me : 0; // the wall this screen looks from (Render3D.camPreset)
     this.coop = humans.length > 1 || !!net; // local multiplayer: P1 / P2 tags, everyone's keys on the pause screen
     const guests = humans.slice(1).map(h => CHARACTERS.find(c => c.id === h.id) || CHARACTERS[0]); // P2, P3, P4's bots
-    const pool = shuffle(CHARACTERS.filter(c => c !== human && !guests.includes(c) && !hiddenBot(c)));
+    const pool = shuffle(CHARACTERS.filter(c => c !== human && !guests.includes(c) && rosterBot(c)));
     let rivals = opts.rivals ? opts.rivals.map(id => CHARACTERS.find(c => c.id === id)) : pool.slice(0, 3);
     // co-op against Rustbeard on his U-track: player 2 shares the bottom wall with player 1 (it's players[1], but
     // rides wall 0: p.i is the wall a player rides, p.k its place in this.players, which is what bolts' owner means)
@@ -1158,6 +1158,7 @@ class Match {
       if (!p.alive) p.mirror = 0;
       if (p.wormhole && (p.wormhole.t -= dt) <= 0) p.wormhole = null;
       if (p.heart && ((p.heart.t -= dt) <= 0 || !p.alive)) p.heart = null;
+      this.updateKeg(p, dt);
       this.updateTurret(p, dt);
     }
 
@@ -1398,6 +1399,7 @@ class Match {
       case 'mirror': p.mirror = a.dur; break; // see sledCenters
       case 'wormhole': p.wormhole = { t: a.dur, left: a.warps }; break; // see warp
       case 'heart': p.heart = { t: a.dur, left: a.blocks }; break; // see heartBounce
+      case 'keg': p.keg = { t: a.dur, u: p.u }; break; // see kegBlast
       case 'grab': p.magnet = p.magnetMax = Math.max(p.magnet, a.dur); p.grabShot = true; break; // (see fireHeld)
       case 'gold': p.goldT = a.dur; break;
       case 'fix':
@@ -1448,6 +1450,7 @@ class Match {
       case 'mirror': return p.mirror > 0 ? { on: true, frac: p.mirror / a.dur } : off;
       case 'wormhole': return p.wormhole ? { on: true, frac: p.wormhole.t / a.dur, wait: `${p.wormhole.left} LEFT` } : off;
       case 'heart': return p.heart ? { on: true, frac: p.heart.t / a.dur, wait: `${p.heart.left} LEFT` } : off;
+      case 'keg': return p.keg ? { on: true, frac: p.keg.t / a.dur, wait: '1 BOLT' } : off;
       case 'grab': return p.magnet > 0 && p.grabShot ? { on: true, frac: p.magnet / (p.magnetMax || a.dur) } : off;
       case 'gold': return p.goldT > 0 ? { on: true, frac: p.goldT / a.dur } : off;
       case 'fix': return p.tape > 0 ? { on: true, frac: p.tape / a.dur, wait: '1 BOLT' } : off;
@@ -1467,7 +1470,7 @@ class Match {
       case 'static': case 'glitch': case 'wrecker': case 'curve': return p.urgency < 0.7 && !miss;
       case 'turret': return p.urgency < 0.8;
       case 'mirror': return p.urgency < 0.8;
-      case 'wormhole': case 'heart': case 'fix': return p.urgency < 0.35 && miss;
+      case 'wormhole': case 'heart': case 'fix': case 'keg': return p.urgency < 0.35 && miss;
       case 'grab': case 'gold': return p.urgency < 0.6;
       case 'brake': return p.urgency < 0.5;
     }
@@ -1662,6 +1665,7 @@ class Match {
       // in: far enough past the goal line, or (a flat shot sliding along inside the mouth) past its end
       if (d < -b.r * 2 || u < CFG.corner || u > ARENA.S - CFG.corner) {
         if (this.heartBounce(b.scoring, b)) return false; // Haru's Heart Shield: it bounces back at its hitter
+        if (this.kegBlast(b.scoring, b)) return false; // Rustbeard's Powder Keg: it blows, and the bolts near it fly at the rivals
         if (this.warp(b.scoring, b)) return false; // Nova's Wormhole: it comes out at a rival instead
         if (this.puppet) { b.vx = b.vy = 0; return false; } // (online: whether it's a goal is the host's word)
         this.goal(b.scoring, b);
@@ -2072,6 +2076,50 @@ class Match {
     this.burst(b.x, b.y, ab.color, 26, 280);
     this.shake = Math.max(this.shake, 5);
     Sound.power();
+    return true;
+  }
+
+  // Rustbeard's Powder Keg rolls along the goal line to where the first bolt headed in will cross it.
+  updateKeg(p, dt) {
+    const g = p.keg;
+    if (!g) return;
+    if (!p.alive || (g.t -= dt) <= 0) { p.keg = null; return; }
+    const s = SIDES[p.i];
+    let want = g.u, first = Infinity;
+    for (const b of this.balls) {
+      if (b.held || b.grab || b.inWell > 0) continue;
+      const [u, d] = toLocal(p.i, b.x, b.y), vd = b.vx * s.nx + b.vy * s.ny;
+      if (vd >= -20) continue;
+      const at = u + (b.vx * s.tx + b.vy * s.ty) * d / -vd, t = d / -vd;
+      if (t < first && at > CFG.corner && at < ARENA.S - CFG.corner) { first = t; want = at; }
+    }
+    const step = ABILITIES.keg.speed * dt;
+    g.u = clamp(g.u + clamp(want - g.u, -step, step), CFG.corner + 24, ARENA.S - CFG.corner - 24);
+  }
+
+  // A bolt going into p's goal sets his keg off: it and every loose bolt within the blast fly at the open side of the
+  // rivals' goals (one each, in turn), fast, now p's bolts. True if it blew.
+  kegBlast(i, b) {
+    const p = this.players[i], g = p.keg;
+    if (!g || !p.alive) return false;
+    const rivals = this.rivalsOf(p), boss = !rivals.length && this.bossGoal();
+    if (!rivals.length && !boss) return false;
+    const ab = ABILITIES.keg, u = clamp(toLocal(i, b.x, b.y)[0], CFG.corner + 20, ARENA.S - CFG.corner - 20), [x, y] = toWorld(i, u, 24);
+    [b.x, b.y] = [x, y];
+    let n = Math.floor(Math.random() * Math.max(1, rivals.length));
+    for (const q of this.balls) {
+      if (q !== b && (q.held || q.grab || q.scoring !== -1 || q.inWell > 0 || q.frozenT > 0 || Math.hypot(q.x - x, q.y - y) > ab.r)) continue;
+      const r = rivals.length ? rivals[n++ % rivals.length] : null, [tx, ty] = r ? toWorld(r.i, this.openU(r), 0) : [boss.x, boss.y];
+      const sp = this.speedCap() * ab.shot, d = Math.hypot(tx - q.x, ty - q.y) || 1;
+      if (q.heavy > 0) this.unheavy(q);
+      q.vx = (tx - q.x) / d * sp; q.vy = (ty - q.y) / d * sp;
+      Object.assign(q, { scoring: -1, owner: i, curve: null, spin: 0, ignore: i, fast: ab.shot, trail: [] });
+    }
+    p.keg = null;
+    this.rings.push({ x, y, r: 16, max: ab.r, color: ab.color }, { x, y, r: 10, max: ab.r * 0.7, color: '#ffffff' });
+    this.burst(x, y, ab.color, 34, 420); this.burst(x, y, '#ffe066', 18, 300); this.burst(x, y, '#5a5a66', 14, 180);
+    this.shake = Math.max(this.shake, 9);
+    Sound.smash(p.human ? 1 : 0.6); Sound.power(p.human ? 1 : 0.5);
     return true;
   }
 
@@ -2806,6 +2854,12 @@ class Match {
             heartShape(ctx, hx, hy, 13 + Math.sin(this.time * 6 + k) * 1.5, '#ffffff');
           }
           ctx.restore();
+        }
+        if (p.keg) { // Rustbeard's Powder Keg on the goal line
+          const [kx, ky] = toWorld(i, p.keg.u, 9);
+          ctx.fillStyle = '#7c2a1c'; ctx.beginPath(); ctx.arc(kx, ky, 17, 0, Math.PI * 2); ctx.fill();
+          ctx.lineWidth = 3; ctx.strokeStyle = '#c98f35'; ctx.stroke();
+          ctx.fillStyle = Math.sin(this.time * 14) > 0 ? '#ffffff' : '#ff8a1a'; ctx.beginPath(); ctx.arc(kx, ky, 6, 0, Math.PI * 2); ctx.fill();
         }
         if (p.tape && p.shield <= 0) { // Patch's Duct Tape: strips of tape across the goal
           ctx.fillStyle = ABILITIES.fix.color;

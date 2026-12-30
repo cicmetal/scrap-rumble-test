@@ -977,7 +977,7 @@ const UI = {
     return dev === 'kb1' ? { move: 'W A S D', ready: 'E' } : { move: '← → ↑ ↓', ready: 'ENTER' };
   },
 
-  // Local co-op bot select, in the one-player screen's arcade style: everyone picks at once on the same roster (7 a
+  // Local co-op bot select, in the one-player screen's arcade style: everyone picks at once on the same roster (8 a
   // row), with a cursor frame and corner tag per player in their colour (P1 gold, P2 blue, P3 pink, P4 green).
   // A card per player across the top (the Blue Team's two on the left, the Red Team's on the right), each showing
   // their device, bot, ability and READY state.
@@ -1011,7 +1011,7 @@ const UI = {
     for (let j = 0; j < 4; j++) this.coopCard(ctx, game, j, 20 + j * (cw + 16), 116, cw, 354, ease(j));
 
     // the roster, with every player's cursor on it
-    const C = this.SEL_COLS, tw = 100, th = 92, gap = 8, sk = 9, gw = C * tw + (C - 1) * gap, gx = (W - gw) / 2 + 4, gy = 496;
+    const C = this.SEL_COLS, tw = 100, th = 92, gap = 8, sk = 9, gw = C * tw + (C - 1) * gap, gx = (W - gw) / 2 + 4, gy = 496; // (as drawSelect's)
     CHARACTERS.forEach((ch, k) => {
       const x = gx + (k % C) * (tw + gap), y = gy + Math.floor(k / C) * (th + gap);
       const on = sl.map((_, j) => j).filter(j => sl[j].cur === k);
@@ -1142,7 +1142,7 @@ const UI = {
   // slanted letters, a card on the right with its ability, stats and your sled, and the roster along the bottom: a
   // grid of slanted portrait boxes, 7 a row, with RANDOM last. Behind it all: stripes and a chain-link fence lit in
   // the bot's colour. game.cursor: the box picked (CHARACTERS.length: RANDOM).
-  SEL_COLS: 7,
+  SEL_COLS: 8,
   artImgs: {},
   // A bot's anime art (kind 'splash' or 'icon'), once loaded; null if it has none (or it's still loading).
   robotArt(id, kind) {
@@ -1244,7 +1244,7 @@ const UI = {
         // live: the one-player select's bot moves (Render3D.heroLive: its face, parts and effects); else a still picture
         const lv = live && owned && Render3D.ok && Render3D.heroLive && Render3D.heroLive(ch.id, this.time);
         const hp = !lv && Render3D.ok && Render3D.heroPic && Render3D.heroPic(ch.id), z = 590 * s;
-        const y = 66 + (1 - s) * 260 + ({ nugget: 74, spinner: 50, haru: 34 }[ch.id] || 0) * s; // (the tall ones stand lower: clear of their name and tagline)
+        const y = 66 + (1 - s) * 260 + ({ nugget: 74, spinner: 50, haru: 34, rustbeard: 62 }[ch.id] || 0) * s; // (the tall ones stand lower: clear of their name and tagline)
         if (lv) ctx.drawImage(lv, -310 * s, y, z, z);
         else if (hp) ctx.drawImage(owned ? hp.pic : hp.dark, -310 * s, y, z, z);
         else drawBot(ctx, 0, 400, 150 * s, owned ? ch.color : LOCKED_GREY, 0, 900, ch.id);
@@ -1335,8 +1335,8 @@ const UI = {
       }
     }
 
-    // the roster: slanted boxes, 7 a row, RANDOM last
-    const C = this.SEL_COLS, tw = 100, th = 92, gap = 8, sk = 9, gw = C * tw + (C - 1) * gap, gx = 262, gy = 496;
+    // the roster: slanted boxes, 8 a row, RANDOM last
+    const C = this.SEL_COLS, tw = 90, th = 92, gap = 7, sk = 9, gw = C * tw + (C - 1) * gap, gx = 262, gy = 496;
     for (let j = 0; j <= n; j++) {
       const ch = CHARACTERS[j], x = gx + (j % C) * (tw + gap), y = gy + Math.floor(j / C) * (th + gap), active = j === game.cursor;
       this.buttons.push({ x: x - sk, y, w: tw + 2 * sk, h: th, onClick: () => (active ? game.confirmSelect() : (game.cursor = j)) });
@@ -1428,7 +1428,7 @@ const UI = {
     ctx.textAlign = 'left';
     ctx.fillText(it.kind === 'skin' ? (secret ? unlockText(it.char, sd) : !hasBot ? `${it.char.name}'s skin  ·  ${unlockText(it.char, sd)} to unlock ${it.char.name}` : `${it.char.name}'s skin  ·  ${it.info}`)
       : it.earn && !owned ? `Trophy  ·  ${earnText(it.earn)}`
-      : it.id === 'sig' ? `${me.name}'s own ball  ·  each of its skins has one too` : 'Every bolt you hit  ·  looks only', 44, 632);
+      : it.id === 'sig' ? `${me.name}'s own ball${SLED_DESIGNS.some(d => d.bot === me.id) ? '  ·  each of its skins has one too' : ''}` : 'Every bolt you hit  ·  looks only', 44, 632);
 
     // grid (5 across when there are many: the bolts)
     const cols = items.length > 8 ? 5 : 4, tile = cols > 4 ? 104 : 136, gap = 12, gx = 660, gy = 172, kk = tile / 136;
