@@ -929,8 +929,19 @@ const Music = {
       el.preload = 'auto';
       gain.gain.value = 0;
       c.createMediaElementSource(el).connect(gain).connect(this.out);
-      this.decks.push({ el, gain, track: null });
+      const deck = { el, gain, track: null };
+      el.addEventListener('error', () => { // it said it could play the small file, but it can't: MP3 from now on
+        if (!this.small || !deck.track || !/\.webm/.test(el.src)) return;
+        this.small = false; el.src = this.file(deck.track);
+        if (this.current === deck) el.play().catch(() => {});
+      });
+      this.decks.push(deck);
     }
+  },
+  // A track's file: the small one (Opus in WebM), or the MP3 where the browser can't play that (old iPhones).
+  file(track) {
+    if (this.small === undefined) this.small = !!new Audio().canPlayType('audio/webm; codecs="opus"');
+    return `assets/music/${track}.${this.small ? 'webm' : 'mp3'}`;
   },
   // Start a track on the free deck, fading it in and the playing one out (track null: just fade out).
   start(track) {
@@ -943,7 +954,7 @@ const Music = {
     }
     this.current = track ? deck : null;
     if (!track) return;
-    if (deck.track !== track) { deck.track = track; deck.el.src = `assets/music/${track}.mp3`; }
+    if (deck.track !== track) { deck.track = track; deck.el.src = this.file(track); }
     deck.el.currentTime = 0;
     deck.el.play().catch(() => {});
     deck.gain.gain.cancelScheduledValues(t);
