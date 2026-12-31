@@ -9,17 +9,24 @@
 // (rebase), so its own sled answers at once and bolts are shown where they'll be when its input gets there. Whatever
 // counts (goals, lives, knockouts, the winner) only ever comes from the host.
 //
+// Nobody leaving ends the game. The players are all linked to each other, and every guest has the whole match, so when
+// the host drops out the next player in line carries on with it as the new host (hostLost, takeOver) and a bot takes the old
+// host's sled. Anybody who dropped out gets their own sled back when they return: the browser remembers the room and a
+// secret key to the seat (seat, claim).
+//
 // The screens are in online.js. The rules and the arenas are Versus's.
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 5, // bump whenever the match or these messages change: only the same version can play together
+  v: 6, // bump whenever the match or these messages change: only the same version can play together
   lib: 'lib/netlib.js', // (@poki/netlib 0.0.21, dist/legacy.js)
   max: 4,
   every: 1 / 20,   // seconds between the host's updates
   replay: 15,      // the most frames a guest plays ahead of the host's last update (a quarter second)
   away: 3,         // seconds without a word from a guest before a bot steers its sled for it
-  lost: 12,        // seconds without a word from the host before a guest gives up
+  lost: 6,         // seconds without a word from the host before the guests see about a new one
+  back: 30,        // the longest somebody who lost the connection keeps trying to get back in, in seconds
+  seat: 600,       // how long the browser remembers your seat, in seconds
   loadMax: 25,     // the longest the host waits for everyone's arena to load
 };
 // Players get a made-up name (no typing: nothing to moderate). Saved as Save.data.netName: [first, second, number].
@@ -27,6 +34,11 @@ const NET_NAMES = [
   ['Turbo', 'Rusty', 'Mighty', 'Lucky', 'Speedy', 'Shiny', 'Sneaky', 'Bouncy', 'Cosmic', 'Electric', 'Golden', 'Jolly', 'Wild', 'Brave', 'Dizzy', 'Super'],
   ['Bolt', 'Gear', 'Spanner', 'Sprocket', 'Piston', 'Magnet', 'Rivet', 'Spring', 'Cog', 'Rocket', 'Sled', 'Toaster', 'Hammer', 'Battery', 'Wrench', 'Bumper'],
 ];
+
+addEventListener('offline', () => { Net.cutAt = performance.now(); });
+// The page is closing: off the network in one go. (Left to itself it sees the others vanish one by one, and a host would still
+// be telling the last one that the rest have left.)
+addEventListener('pagehide', () => { if (Net.net) { if (Net.phase === 'lobby') Net.keepSeat(); Net.close(); } });
 
 // ---------- the match as plain data ----------
 
@@ -157,6 +169,8 @@ const Net = {
   err: '',          // what went wrong, for the online screen
   menu: false,      // the in-match menu is up (an online match never pauses)
   games: null,      // the public games, once listed
+  past: [],         // who dropped out of this room, for when they come back: { tag, wins, team }
+  limbo: '',        // no host right now (it's being passed on, or you're getting back in): what the screen says about it
 
   get id() { return this.net ? this.net.id : null; },
   get me() { return this.players.find(p => p.id === this.id) || null; },
@@ -206,9 +220,9 @@ const Net = {
       N.on('connected', mine(p => this.onPeer(p)));
       N.on('disconnected', mine(p => this.onGone(p.id)));
       N.on('message', mine((p, ch, data) => this.onMessage(p.id, data)));
-      N.on('signalingerror', mine(e => { this.lastError = e && (e.code || e.message || e.type); }));
+      N.on('signalingerror', mine(e => { this.lastError = e && (e.code || e.message || e.type); if (e && e.code === 'socket-error') this.cutAt = performance.now(); }));
       N.on('rtcerror', () => {}); // (a line that broke: 'disconnected' or 'failed' follows)
-      N.on('failed', mine(() => { if (this.phase) this.quit('The connection was lost'); else this.close(); }));
+      N.on('failed', mine(() => { if (this.again) return; if (this.phase === 'lobby') this.rejoin(); else if (this.phase) this.quit('The connection was lost'); else this.close(); }));
     }));
     this.ready.catch(() => {});
     return this.ready;
@@ -216,8 +230,10 @@ const Net = {
   close() { const N = this.net; this.net = null; if (N) try { N.close(); } catch (e) { /* already shut */ } },
   // Out of the room (and off the network). why: a message for the online screen.
   leave(why = '') {
+    if (this.phase === 'lobby' || this.again) this.keepSeat(!!why); // (gone by your own choice: a reload doesn't bring you back in)
     this.close();
-    Object.assign(this, { phase: null, hosting: false, code: '', hostId: null, players: [], playing: false, menu: false, err: why, games: null });
+    this.turn = (this.turn || 0) + 1; this.poll = (this.poll || 0) + 1; // (whatever was still being tried is off)
+    Object.assign(this, { limbo: '', again: false, past: [], tookAt: 0, phase: null, hosting: false, code: '', hostId: null, players: [], playing: false, menu: false, err: why, games: null });
     this.endMatch();
   },
   // Dropped out by something other than your own choice: back to the online screen with the reason.
@@ -241,18 +257,19 @@ const Net = {
     try { await this.connect(); if (this.turn === turn) await what(turn); }
     catch (e) { if (this.turn === turn) { const why = this.problem(e); this.leave(why); } }
   },
-  cancel() { this.turn = (this.turn || 0) + 1; this.leave(); },
+  cancel() { this.leave(); },
 
   host(pub) {
     return this.attempt(async turn => {
       const P = Save.data.party;
       this.rules = { arena: P.arena, rule: P.rule, lives: P.lives, bots: P.bots };
       this.pub = !!pub;
-      const code = await this.net.create({ public: this.pub, maxPlayers: NET.max, codeFormat: 'short', customData: this.about() });
+      const code = await this.net.create({ public: this.pub, maxPlayers: NET.max, codeFormat: 'short', canUpdateBy: 'leader', customData: this.about() });
       if (this.turn !== turn) return;
       if (!code) throw new Error('create');
       Object.assign(this, { hosting: true, code, hostId: this.id, phase: 'lobby', playing: false });
-      this.players = [{ id: this.id, ...this.clean(this.card()), ready: true, wins: 0 }];
+      this.players = [{ id: this.id, ...this.clean(this.card()), ready: true, wins: 0, tag: this.tagOf(this.myKey(code)) }];
+      this.keepSeat();
       game.state = 'lobby';
       game.match = null;
     });
@@ -265,12 +282,15 @@ const Net = {
       const info = await this.net.join(code);
       if (this.turn !== turn) return;
       if (!info) throw new Error('join');
-      this.code = info.code; this.hostId = info.creator || info.leader; this.hosting = false;
-      const has = this.net.peers.get(this.hostId);
-      if (has) this.onPeer(has);
+      this.enter(info);
       // (the host answers with the room; if it never does, the two can't reach each other)
       setTimeout(() => { if (this.turn === turn && this.phase === 'connecting') this.leave('Could not connect to the host. Try again, or let them join you'); }, 15000);
     });
+  },
+  // In the room's network: say hello to everybody there; whoever is the host answers (it needn't be who opened the room).
+  enter(info) {
+    Object.assign(this, { code: info.code, hostId: null, hosting: false });
+    for (const p of this.net.peers.values()) this.onPeer(p);
   },
   // Any public game with room, or a public one of your own to wait in.
   async quick() {
@@ -302,12 +322,13 @@ const Net = {
   send(id, msg, ch = 'reliable') { try { this.net.send(ch, id, JSON.stringify(msg)); } catch (e) { /* a line that's closing */ } },
   guests() { return this.players.filter(p => p.id !== this.id); },
   all(msg) { for (const p of this.guests()) this.send(p.id, msg); },
-  onPeer(p) { if (!this.hosting && p.id === this.hostId) this.send(this.hostId, { t: 'hi', v: NET.v, ...this.card() }); },
+  onPeer(p) { if (!this.hosting && ((this.phase === 'connecting' && this.code) || p.id === this.hostId)) this.hello(p.id); },
+  hello(id) { this.send(id, { t: 'hi', v: NET.v, ...this.card(), key: this.myKey(this.code) }); },
   onGone(id) {
-    if (!this.hosting) { if (id === this.hostId) this.quit('The host left the game'); return; }
+    if (!this.hosting) { if (id === this.hostId) this.hostLost(); return; }
     const p = this.players.find(q => q.id === id);
     if (!p) return;
-    this.players = this.players.filter(q => q !== p);
+    this.dropped(p);
     UI.say(`${this.nameText(p.name)} left`);
     const m = game.match, G = this.M;
     if (G && m && m.net) { // its sled plays on as a bot
@@ -316,6 +337,11 @@ const Net = {
       if (k >= 0) { this.toBot(m, k); this.all({ t: 'bot', k }); }
     }
     this.share();
+    if (!this.guests().length && this.cutOff()) this.rejoin(); // (it's your own line that broke: the others play on without you)
+  },
+  dropped(p) {
+    this.players = this.players.filter(q => q !== p);
+    if (p.tag) this.past = [...this.past.filter(q => q.tag !== p.tag), { tag: p.tag, wins: p.wins, team: p.team }].slice(-12);
   },
   toBot(m, k) { const p = m.players[k]; if (p && !p.human) Object.assign(p, { ctrl: null, pn: 0, away: false }); },
   onMessage(id, data) {
@@ -323,38 +349,231 @@ const Net = {
     let q;
     try { q = JSON.parse(data); } catch (e) { return; }
     if (!q || typeof q !== 'object') return;
+    if (q.t === 'host?') { this.send(id, { t: 'host!', ok: q.h === this.id || (q.h === this.hostId && this.hostThere()) }); return; }
+    if (q.t === 'host!') { this.heardVote(id, !!q.ok); return; }
+    if (q.t === 'lead') { this.newHost(id); return; }
+    if (!this.hosting && this.phase === 'connecting' && !this.hostId && ['lob', 'no'].includes(q.t)) this.hostId = id; // (the one that answers is the host)
     if (this.hosting) this.fromGuest(id, q); else if (id === this.hostId) this.fromHost(q);
   },
   fromGuest(id, q) {
     const p = this.players.find(x => x.id === id);
     if (q.t === 'hi') {
       if (q.v !== NET.v) { this.send(id, { t: 'no', why: 'You two have different versions of the game: reload the page' }); return; }
-      if (p || this.players.length >= NET.max) return;
-      const team = this.players.filter(x => x.team === 0).length > this.players.filter(x => x.team === 1).length ? 1 : 0;
-      this.players.push({ id, ...this.clean(q), ready: false, team, wins: 0 });
+      if (p) return;
+      // somebody coming back? Their key says so (two tabs of one browser share it: only a seat nobody's in can be claimed)
+      let tag = q.key ? this.tagOf(String(q.key).slice(0, 40)) : '';
+      const same = tag && this.players.find(x => x.tag === tag);
+      if (same) { if (same.id === this.id || this.there(same.id)) tag = ''; else this.onGone(same.id); }
+      if (this.players.length >= NET.max) return;
+      const was = tag && this.past.find(x => x.tag === tag), k = this.claim(tag);
+      const team = was ? was.team : this.players.filter(x => x.team === 0).length > this.players.filter(x => x.team === 1).length ? 1 : 0;
+      this.players.push({ id, ...this.clean(q), ready: false, team, wins: was ? was.wins : 0, tag });
+      this.past = this.past.filter(x => x !== was);
       Sound.click();
-      UI.say(`${this.nameText(q.name)} joined`);
+      UI.say(`${this.nameText(q.name)} ${was ? 'is back' : 'joined'}`);
+      if (k >= 0) this.dealBack(id, k);
       this.share();
     } else if (!p) return;
     else if (q.t === 'me') { Object.assign(p, this.clean(q)); this.share(); }
-    else if (q.t === 'up') { if (this.M && q.n === this.M.n) this.M.up.add(id); }
+    else if (q.t === 'up') {
+      const G = this.M, m = game.match;
+      if (!G || q.n !== G.n) return;
+      G.up.add(id);
+      const k = G.seats.findIndex(s => s.pid === id);
+      if (m && m.net && k >= 0 && !m.players[k].ctrl) { this.toPlayer(m, k, id); this.all({ t: 'seat', k, pid: id }); } // (back, and loaded: the bot hands the sled over)
+    }
     else if (q.t === 'i') this.takeInputs(id, q);
   },
   fromHost(q) {
     this.heard = performance.now();
+    if (this.limbo && !this.again) { this.limbo = ''; this.poll++; } // (it was only quiet for a while)
     if (q.t === 'no') { this.quit(String(q.why).slice(0, 90)); return; }
     if (q.t === 'lob') {
       if (!Array.isArray(q.players)) return;
       const first = this.phase !== 'lobby';
-      this.players = q.players.slice(0, NET.max).map(p => ({ id: String(p.id), ...this.clean(p), wins: Math.floor(+p.wins || 0) }));
+      this.players = q.players.slice(0, NET.max).map(p => ({ id: String(p.id), ...this.clean(p), wins: Math.floor(+p.wins || 0), tag: String(p.tag || '').slice(0, 20) }));
+      this.past = (Array.isArray(q.past) ? q.past : []).slice(0, 12).map(p => ({ tag: String(p.tag).slice(0, 20), wins: Math.floor(+p.wins || 0), team: p.team === 1 ? 1 : 0 }));
       this.rules = this.cleanRules(q.rules);
       this.playing = !!q.playing; this.pub = !!q.pub;
-      if (first) { this.phase = 'lobby'; game.match = null; game.state = 'lobby'; Sound.click(); }
+      if (!first && !this.me && performance.now() - (this.helloAt || -1e9) > 1000) { this.helloAt = performance.now(); this.hello(this.hostId); } // (a new host that didn't know you're here)
+      if (first) {
+        this.phase = 'lobby';
+        const back = this.again;
+        this.again = false; this.limbo = '';
+        this.keepSeat();
+        if (q.back || (back && game.state === 'report')) return; // (your match goes on: it's dealt to you next. Or you're still reading how it went)
+        if (back && this.M) UI.say('The match ended while you were gone');
+        this.endMatch();
+        game.match = null; game.state = 'lobby'; Sound.click();
+      }
     } else if (q.t === 'go') this.begin(q);
     else if (q.t === 'bot') { const m = game.match; if (m && m.net) this.toBot(m, q.k); }
+    else if (q.t === 'seat') { const m = game.match; if (m && m.net && this.M && this.M.seats[q.k]) this.toPlayer(m, q.k, String(q.pid)); }
     else if (q.t === 's') this.takeState(q);
     else if (q.t === 'end') { const m = game.match, G = this.M; if (G && m && m.net && !m.winner) G.ended = true; }
   },
+
+  // ---- when the host drops out ----
+  // Is the host still with us? (It only talks all the time during a match.)
+  hostThere() { return !this.limbo && !!this.net && this.net.peers.has(this.hostId) && (!this.inPlay() || performance.now() - this.heard < 2500); },
+  inPlay() { const m = game.match, G = this.M; return !!(G && G.live && m && m.net && !m.winner && game.state === 'play'); },
+  // Did your own connection break, a moment ago?
+  cutOff() { return navigator.onLine === false || performance.now() - (this.cutAt || -1e9) < 15000; },
+  nap(ms, until = () => false) { return new Promise(ok => { const t0 = performance.now(), look = () => (until() || performance.now() - t0 >= ms ? ok() : setTimeout(look, 40)); look(); }); },
+  // The host is gone, as far as this screen can tell. If the others still hear it, it's this line that broke: back in
+  // again. If nobody does, the first player in line takes over and the rest wait to hear from them.
+  async hostLost() {
+    if (this.limbo || this.hosting || this.phase !== 'lobby') return;
+    const turn = this.poll = (this.poll || 0) + 1, old = this.hostId, on = () => this.poll === turn && this.phase === 'lobby';
+    this.limbo = 'THE HOST DROPPED OUT: PASSING THE GAME ON...';
+    if (this.cutOff()) { this.rejoin(); return; }
+    const here = p => p.id !== old && (p.id === this.id || this.net.peers.has(p.id)), others = this.players.filter(p => here(p) && p.id !== this.id);
+    const vote = this.vote = new Map();
+    for (const p of others) this.send(p.id, { t: 'host?', h: old });
+    await this.nap(1200, () => !on() || vote.size >= others.length || [...vote.values()].includes(true));
+    if (!on()) return;
+    if ([...vote.values()].includes(true)) { this.rejoin(); return; }
+    for (const p of this.players.filter(here)) {
+      if (p.id === this.id) { this.takeOver(old); return; }
+      await this.nap(4000, () => !on() || !this.net.peers.has(p.id));
+      if (!on()) return;
+    }
+    this.rejoin();
+  },
+  heardVote(id, ok) {
+    if (this.vote && !this.hosting) this.vote.set(id, ok);
+    else if (ok && this.hosting && performance.now() - this.tookAt < 15000) this.rejoin(); // (took over too soon: the others still have their host)
+  },
+  // You're the host now: the match goes on from the last thing the old host said.
+  takeOver(old) {
+    const m = game.match, G = this.M, was = this.players.find(p => p.id === old);
+    Object.assign(this, { hosting: true, hostId: this.id, limbo: '', vote: null, tookAt: performance.now(), lag: false });
+    for (const p of this.net.peers.values()) this.send(p.id, { t: 'lead' }); // (the old one too: it may only have been away)
+    for (const p of this.players.filter(q => q.id !== this.id && (q.id === old || !this.net.peers.has(q.id)))) this.dropped(p);
+    if (this.me) this.me.ready = true;
+    this.playing = this.playing && !!G && this.inMatch && !m.over;
+    if (G && m && m.net) {
+      if (m.puppet && G.shadow && !m.winner) { // (without what this screen had guessed ahead)
+        const u = m.me.u;
+        NetSync.decode(m, G.shadow);
+        m.me.u = u;
+        NetSync.nid = Math.max(NetSync.nid, 0, ...m.balls.map(b => b.nid || 0));
+        for (const b of m.balls) b.ox = b.oy = 0;
+        for (const p of m.players) p.ou = 0;
+      }
+      m.puppet = false;
+      Object.assign(G, { live: !!G.shadow, done: !!m.winner, prev: null, up: new Set(G.loaded ? [this.id] : []), in: {}, ev: [], evIn: [], pend: [], acc: 0, wait: 0, t0: 0 });
+      G.seats.forEach((s, k) => { if (s.pid && !this.players.some(p => p.id === s.pid)) { this.toBot(m, k); this.all({ t: 'bot', k }); } });
+    }
+    UI.say(`${was ? this.nameText(was.name) : 'The host'} dropped out: you are the host now`);
+    this.share();
+  },
+  // Somebody says they're the host now.
+  newHost(id) {
+    if (this.hosting) {
+      if (this.tookAt && performance.now() - this.tookAt < 5000 && this.id < id) { this.send(id, { t: 'lead' }); return; } // (two at once: one of them, and always the same one)
+      this.follow(id);
+      this.hello(id); // (you were away and they went on without you: your seat back, please)
+      return;
+    }
+    if (this.phase !== 'lobby') return;
+    if (id !== this.hostId && this.hostThere()) { this.send(id, { t: 'host!', ok: true }); return; }
+    const p = this.players.find(q => q.id === id);
+    this.follow(id);
+    this.hello(id); // (in case the old host's last list, which it goes by, left you out)
+    if (p) UI.say(`${this.nameText(p.name)} is the host now`);
+  },
+  follow(id) {
+    this.poll = (this.poll || 0) + 1;
+    Object.assign(this, { hosting: false, hostId: id, limbo: '', vote: null, tookAt: 0, heard: performance.now() });
+    this.anew();
+  },
+  // A guest's side of the match, ready for a host's first full word.
+  anew() {
+    const G = this.M, m = game.match;
+    if (!G || !m || !m.net) return;
+    Object.assign(G, { shadow: null, fresh: false, based: false, ack: null, pend: [], evIn: [], ended: false });
+    if (!m.winner) m.puppet = true;
+    if (G.loaded) this.send(this.hostId, { t: 'up', n: G.n });
+  },
+
+  // ---- coming back ----
+  // Your seat as the browser remembers it: { code, key, at, on (you didn't leave by choice) }. This tab's own first; the
+  // browser's (for when it was closed) only if no other tab is keeping it up to date. tab: only this one's.
+  seat(tab = false) {
+    for (const s of tab ? ['sessionStorage'] : ['sessionStorage', 'localStorage']) {
+      try { const q = JSON.parse(window[s].getItem('scrapRumbleSeat')); if (q && q.code && q.key && Date.now() - q.at < NET.seat * 1000 && (s === 'sessionStorage' || Date.now() - q.at > 7000)) return q; } catch (e) { /* none, or not allowed */ }
+    }
+    return null;
+  },
+  myKey(code) {
+    if (this.key && this.key.code === code) return this.key.key;
+    const q = this.seat(), a = new Uint32Array(3);
+    crypto.getRandomValues(a);
+    this.key = { code, key: q && q.code === code ? q.key : [...a].map(x => x.toString(36)).join('') };
+    return this.key.key;
+  },
+  keepSeat(on = true) {
+    if (!this.code) return;
+    const text = JSON.stringify({ code: this.code, key: this.myKey(this.code), at: Date.now(), on });
+    for (const s of ['sessionStorage', 'localStorage']) try { window[s].setItem('scrapRumbleSeat', text); } catch (e) { /* not allowed here */ }
+    clearInterval(this.seatT);
+    if (on) this.seatT = setInterval(() => { if (this.phase === 'lobby') this.keepSeat(); }, 5000);
+  },
+  // What the others get to see of a key: enough to know it again, not to use it.
+  tagOf(key) {
+    let a = 0x811c9dc5, b = 0x1b873593;
+    for (const c of key) { a = Math.imul(a ^ c.charCodeAt(0), 16777619); b = Math.imul(b ^ c.charCodeAt(0), 0x5bd1e995); b ^= b >>> 15; }
+    return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  },
+  // (the host) Is a player really still there? The line of one who just reloaded can look fine for a few seconds.
+  there(id) {
+    const I = this.M && this.M.in[id];
+    return !!this.net && this.net.peers.has(id) && !(this.inPlay() && I && performance.now() - I.at > 2500);
+  },
+  // (the host) The seat a returning player had in the match that's on, -1 if none.
+  claim(tag) {
+    const G = this.M, m = game.match;
+    if (!tag || !G || !m || !m.net || m.winner || m.over || !this.inMatch) return -1;
+    return G.seats.findIndex(s => s.tag === tag && !this.players.some(p => p.id === s.pid));
+  },
+  dealBack(id, k) {
+    const G = this.M, m = game.match;
+    G.seats[k].pid = id; G.up.delete(id); delete G.in[id];
+    this.send(id, { t: 'lob', players: this.players, rules: this.rules, playing: this.playing, pub: this.pub, past: this.past, back: true });
+    this.send(id, { ...G.go, seats: G.seats, back: true });
+    if (G.prev) this.send(id, { t: 's', n: G.n, d: G.prev, full: 1 });
+    G.seats.forEach((s, j) => { if (j !== k && s.pid) this.send(id, m.players[j].ctrl ? { t: 'seat', k: j, pid: s.pid } : { t: 'bot', k: j }); });
+  },
+  toPlayer(m, k, pid) {
+    const s = this.M.seats[k], p = m.players[k];
+    s.pid = pid;
+    if (p && !p.human) Object.assign(p, { ctrl: 'net', pn: s.pn, away: false, nu: undefined, nv: 0, want: null });
+  },
+  // Your own connection broke: a fresh one to the same room, for as long as NET.back says. The match waits on screen.
+  async rejoin() {
+    if (this.again) return;
+    const code = this.code, turn = this.turn = (this.turn || 0) + 1, t0 = performance.now(), on = () => this.turn === turn;
+    this.poll = (this.poll || 0) + 1;
+    this.keepSeat();
+    Object.assign(this, { again: true, hosting: false, vote: null, limbo: 'CONNECTION LOST: GETTING YOU BACK IN...' });
+    while (on() && performance.now() - t0 < NET.back * 1000) {
+      this.close();
+      this.phase = 'connecting'; this.lastError = null; this.hostId = null;
+      try {
+        await this.connect();
+        if (!on()) return;
+        const info = await this.net.join(code);
+        if (!on()) return;
+        if (info) { this.enter(info); await this.nap(9000, () => !on() || this.phase === 'lobby'); }
+      } catch (e) { /* once more */ }
+      if (!on() || this.phase === 'lobby') return;
+      if (/not-found/.test(String(this.lastError))) break; // (nobody left in it)
+      await this.nap(1000, () => !on());
+    }
+    if (on()) this.quit('The connection was lost');
+  },
+
   cleanRules(r) {
     r = r && typeof r === 'object' ? r : {};
     const n = VERSUS_ARENAS().length, a = Math.floor(+r.arena);
@@ -363,12 +582,12 @@ const Net = {
   },
 
   // ---- the room ----
-  share() { if (this.hosting) { this.all({ t: 'lob', players: this.players, rules: this.rules, playing: this.playing, pub: this.pub }); this.publish(); } },
+  share() { if (this.hosting) { this.all({ t: 'lob', players: this.players, rules: this.rules, playing: this.playing, pub: this.pub, past: this.past }); this.publish(); } },
   sendMe() { // your own card changed
     const me = this.me;
     if (!me) return;
     Object.assign(me, this.clean({ ...this.card(), ready: me.ready, team: me.team }));
-    if (this.hosting) this.share(); else this.send(this.hostId, { t: 'me', ...me });
+    if (this.hosting) this.share(); else if (this.net) this.send(this.hostId, { t: 'me', ...me });
   },
   setBot(d) { // the next bot (d: 1 or -1) you own
     const me = this.me, own = CHARACTERS.filter(c => Save.data.unlocked.includes(c.id) && !hiddenBot(c));
@@ -403,7 +622,7 @@ const Net = {
     const order = { 0: [0, 1], 1: [2, 3] }; // (2v2: the Blue Team's walls, then the Red Team's)
     this.players.forEach((p, n) => {
       const k = team ? order[p.team].shift() : [0, 2, 1, 3][n]; // (free for all: two players face to face)
-      seats[k] = { pid: p.id, pn: n + 1, bot: p.bot, design: p.design, ball: p.ball, name: p.name };
+      seats[k] = { pid: p.id, pn: n + 1, bot: p.bot, design: p.design, ball: p.ball, name: p.name, tag: p.tag };
     });
     const spare = shuffle(CHARACTERS.filter(c => rosterBot(c) && !this.players.some(p => p.bot === c.id)));
     for (let k = 0; k < 4; k++) if (!seats[k]) seats[k] = { pid: null, pn: 0, bot: spare.pop().id };
@@ -419,16 +638,20 @@ const Net = {
   // ---- a match ----
   M: null, // this match's network side: { n, seats, up: who's loaded, live, ... }
   begin(go) {
-    const list = VERSUS_ARENAS(), seats = (go.seats || []).slice(0, 4).map(s => ({ ...this.clean(s), pid: s.pid ? String(s.pid) : null, pn: clamp(Math.floor(+s.pn || 0), 0, 4) }));
+    const list = VERSUS_ARENAS(), seats = (go.seats || []).slice(0, 4).map(s => ({ ...this.clean(s), pid: s.pid ? String(s.pid) : null, pn: clamp(Math.floor(+s.pn || 0), 0, 4), tag: String(s.tag || '').slice(0, 20) }));
     const me = seats.findIndex(s => s.pid === this.id);
     if (seats.length < 4 || me < 0) return; // (joined after it was dealt)
     this.lastN = go.n;
+    if (go.back && this.M && this.M.n === go.n && this.M.code === this.code && this.inMatch && !game.match.winner && game.match.net.me === me) {
+      this.M.seats = seats; this.M.go = go; this.anew(); // (it's still on screen: on with it)
+      return;
+    }
     const base = list[go.arena] || list[0], R = this.cleanRules({ lives: go.lives, bots: go.diff });
     const stage = { ...base, label: `ONLINE  ·  ${go.team ? '2 VS 2' : 'FREE FOR ALL'}` };
     const m = new Match(seats[0].bot, Math.max(0, R.bots), { rivals: seats.slice(1).map(s => s.bot), stage, party: { lives: R.lives, noBots: !!go.noBots },
       ...(go.team ? { teams: { coop: true } } : {}), net: { me, seats: seats.map(s => ({ ...s, name: this.nameText(s.name).toUpperCase() })) } });
     for (const s of seats) if (s.design) Render3D.designModel(s.bot, s.design); // (its skin, loading behind the VS screen)
-    this.M = { n: go.n, seats, up: new Set([this.id]), live: false, wait: 0, acc: 0, prev: null, ev: [], in: {}, outT: 0,
+    this.M = { n: go.n, code: this.code, go, loaded: false, seats, up: new Set([this.id]), live: false, wait: 0, acc: 0, prev: null, ev: [], in: {}, outT: 0,
       shadow: null, fresh: false, evIn: [], seq: 0, ack: null, pend: [], sendN: 0 };
     m.puppet = !this.hosting;
     this.dress(m);
@@ -445,7 +668,7 @@ const Net = {
   },
   endMatch() { this.M = null; this.keepAlive(false); },
   skinsIn(m) { return m.net.seats.every(s => !s.design || !!Render3D.designModel(s.bot, s.design)); },
-  loaded() { const G = this.M; if (G && !this.hosting) this.send(this.hostId, { t: 'up', n: G.n }); },
+  loaded() { const G = this.M; if (G) G.loaded = true; if (G && !this.hosting) this.send(this.hostId, { t: 'up', n: G.n }); },
   // Everything on this screen that belongs to player p happens in here, so its sounds and effects can be told apart.
   dress(m) {
     const lists = NetSync.FX, all = () => lists.flatMap(k => m[k]);
@@ -521,7 +744,8 @@ const Net = {
   takeState(q) {
     const G = this.M;
     if (!G || q.n !== G.n) return;
-    if (q.d !== undefined) G.shadow = G.shadow ? NetSync.patch(G.shadow, q.d) : q.d;
+    if (!G.shadow && !q.full) return; // (the changes make no sense without the whole it starts from)
+    if (q.d !== undefined) G.shadow = G.shadow && !q.full ? NetSync.patch(G.shadow, q.d) : q.d;
     if (q.a) G.ack = q.a;
     if (Array.isArray(q.e)) G.evIn.push(...q.e.slice(0, 400));
     G.fresh = true;
@@ -532,6 +756,7 @@ const Net = {
   tick(m, dt) {
     const G = this.M;
     if (!G) return;
+    if (this.limbo) { G.at = performance.now(); return; } // (no host: everything stands still for a moment)
     // the match keeps real time even where frames come slowly (runFrame's dt stops at 1/30 s): a slow computer hosting
     // would have everybody play in slow motion
     const now = performance.now(), real = clamp((now - (G.at || now)) / 1000, 0, 0.25), n = real > dt * 1.2 ? Math.ceil(real * 40) : 1;
@@ -565,7 +790,7 @@ const Net = {
     }
   },
   sendState(m, G) {
-    const full = NetSync.encode(m), d = NetSync.diff(G.prev, full), ev = G.ev.splice(0);
+    const full = NetSync.encode(m), whole = G.prev ? undefined : 1, d = NetSync.diff(G.prev, full), ev = G.ev.splice(0);
     G.prev = full;
     for (const k of NetSync.FX) for (const x of m[k]) { // new cards, rings, titles...
       if (x.n) continue;
@@ -577,7 +802,7 @@ const Net = {
     // (a list, not one text for everybody: each guest gets its own last input back)
     for (const p of this.guests()) {
       const I = G.in[p.id];
-      if (G.seats.some(s => s.pid === p.id)) this.send(p.id, { t: 's', n: G.n, d, e: ev.length ? ev : undefined, a: I ? [I.ack, NetSync.num(I.u), NetSync.num(I.v)] : undefined });
+      if (G.seats.some(s => s.pid === p.id)) this.send(p.id, { t: 's', n: G.n, d, full: whole, e: ev.length ? ev : undefined, a: I ? [I.ack, NetSync.num(I.u), NetSync.num(I.v)] : undefined });
     }
   },
   // Nobody but bots left: the one with the most lives has it.
@@ -603,7 +828,7 @@ const Net = {
   guestTick(m, G, dt) {
     if (m.winner && !m.puppet) { m.update(dt); return; } // (won: the ending plays by itself)
     const quietFor = (performance.now() - this.heard) / 1000;
-    if (quietFor > NET.lost) { this.quit('Lost the connection to the host'); return; }
+    if (quietFor > NET.lost) { this.hostLost(); return; }
     this.lag = quietFor > 1.5;
     this.quiet = Sound.silent;
     if (G.fresh && G.shadow) { G.fresh = false; this.rebase(m, G); }

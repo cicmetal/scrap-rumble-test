@@ -78,6 +78,9 @@ Object.assign(UI, {
       this.button(ctx, 1126, yy + 10, 92, 44, 'JOIN', () => Net.join(g.code), { color: '#00c853', size: 18 });
     });
 
+    if (this.time - (this.seatAt || -9) > 1) { this.seatAt = this.time; this.mySeat = Net.seat(); }
+    const back = !busy && this.mySeat && this.mySeat.on;
+    if (back) this.button(ctx, 924, 16, 320, 58, `REJOIN YOUR GAME (${this.mySeat.code})`, () => Net.join(this.mySeat.code), { color: '#e0398a', size: 20 });
     if (Net.err) this.small(ctx, Net.err, W / 2, 648, '#ff8a9a', 'center', 'bold 18px system-ui, sans-serif');
     this.keyHint(ctx, 'Type or paste a code, ENTER to join  ·  ESC back', H - 22);
     if (Net.blocked) { // (a page that lets nothing out, like the preview on claude.ai: say where it does work)
@@ -124,11 +127,11 @@ Object.assign(UI, {
     Sound.click();
   },
 
-  // Out of the room: asks twice when others would be left behind (the host going ends it for everybody).
+  // Out of the room: asks twice when others would be left behind (the game goes on without you, whoever you are).
   leaveOnline() {
     if (Net.phase === 'lobby' && Net.players.length > 1 && game.giveUpT <= 0) {
       game.giveUpT = 2.5;
-      this.say(Net.hosting ? 'You are the host: leaving ends it for everyone. Again to leave' : 'Press again to leave');
+      this.say('Press again to leave: the others play on');
       return;
     }
     game.giveUpT = 0;
@@ -255,7 +258,8 @@ Object.assign(UI, {
   drawOnlineMatch(ctx, m) {
     const G = Net.M;
     if (!G) return;
-    if (!G.live) this.title(ctx, Net.hosting ? 'WAITING FOR THE OTHERS...' : 'WAITING FOR THE HOST...', H / 2, 34, W / 2, 'center', '#ffffff');
+    if (Net.limbo && !m.over) this.title(ctx, Net.limbo, H / 2, 30, W / 2, 'center', '#ffcc33');
+    else if (!G.live) this.title(ctx, Net.hosting ? 'WAITING FOR THE OTHERS...' : 'WAITING FOR THE HOST...', H / 2, 34, W / 2, 'center', '#ffffff');
     else if (Net.lag && !m.winner) this.title(ctx, 'BAD CONNECTION...', 150, 26, W / 2, 'center', '#ff8a9a');
     if (!Net.menu || m.winner) return;
     Input.pads = []; this.buttons = [];
@@ -300,4 +304,6 @@ const takeInvite = () => {
   try { history.replaceState(null, '', location.pathname); } catch (e) { /* some frames forbid it */ }
 };
 takeInvite();
+// Reloaded in the middle of an online game: straight back into it.
+if (!Net.invite) { const s = Net.seat(true); if (s && s.on && Date.now() - s.at < 120000) Net.invite = s.code; }
 addEventListener('hashchange', () => { takeInvite(); if (Net.invite && !Net.phase) game.toTitle(); });
