@@ -1442,7 +1442,7 @@ const Render3D = {
   // Static pieces put down many times (the dock's edge modules): merged into one mesh per material under parent, so
   // the 30-odd copies cost a handful of draw calls instead of a hundred or more. They must never move on their own
   // (they still move with parent). The merged geometry is this match's own; the materials stay shared.
-  mergeStatic(parent, pieces) {
+  mergeStatic(parent, pieces, cast = true) {
     for (const o of pieces) parent.add(o);
     parent.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert(), byMat = new Map();
@@ -1458,7 +1458,7 @@ const Render3D = {
     for (const [mt, geos] of byMat) {
       const mesh = new THREE.Mesh(mergeGeometries(geos), mt);
       for (const g of geos) g.dispose();
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = cast; mesh.receiveShadow = true;
       mesh.userData.shared = true; mesh.userData.ownGeo = true; // (see dispose: its geometry goes, shared materials stay)
       parent.add(mesh);
     }
@@ -2456,18 +2456,19 @@ const Render3D = {
   GFX: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low'], ['saver', 'Battery Saver']],
   gfx() { return Save.data.gfx || 'auto'; },
   gfxName() { return (this.GFX.find(g => g[0] === this.gfx()) || this.GFX[0])[1]; },
-  lite() { const g = this.gfx(); return g === 'low' || g === 'saver' || (g === 'auto' && this.isPhone()); },
+  lite() { const g = this.gfx(); return g === 'low' || g === 'saver' || (g === 'auto' && (this.isPhone() || this.tierNow() > 0)); },
   // Frames a second to draw at (0: every screen refresh). Battery Saver: 30. Auto on a phone: 30 outside a running
   // match too (menus, the pause screen: nothing there needs 60).
   fpsCap(playing) {
     const g = this.gfx();
-    return g === 'saver' || (g === 'auto' && this.isPhone() && !playing) ? 30 : 0;
+    return g === 'saver' || (g === 'auto' && ((this.isPhone() && !playing) || this.tierNow() >= 3)) ? 30 : 0; // (tier: lighter.js)
   },
   nextGfx() {
     const k = this.GFX.findIndex(g => g[0] === this.gfx());
     Save.data.gfx = this.GFX[(k + 1) % this.GFX.length][0];
     Save.write();
     this.res = 1; this.fms = 0; // (start the resolution over at the new setting)
+    this.tier = 0; Save.data.tier = null; this.slowS = 0;
     this.match = null; // (rebuilt next frame: shadow size)
   },
   fitResolution(canvas) {
@@ -2479,6 +2480,7 @@ const Render3D = {
       // (below about 45 fps: lower it; back at a steady 60 fps, or better, raise it again)
       if (this.fms > 22 && this.res > floor) this.res = Math.max(floor, this.res - 0.1);
       else if (this.fms < 17.6 && this.res < 1) this.res = Math.min(1, this.res + 0.05);
+      if (game.state === 'play' && this.match === game.match) this.struggle(this.fms > 22 && this.res <= 0.7);
     }
     const px = this.gfx() === 'saver' ? this.SAVER_PX : lite ? this.PHONE_PX : 2560 * 1440;
     const cap = Math.min(1, Math.sqrt(px / (canvas.width * canvas.height))), k = Math.min(this.res, cap);
@@ -2494,6 +2496,7 @@ const Render3D = {
     if (this.camera.aspect !== aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
     this.paintFloor(m);
     this.update(m);
+    this.tendBakes(); this.thin(); // (lighter.js)
     r.render(this.scene, this.camera);
     ctx.drawImage(r.domElement, -ex, 0, W + 2 * ex, H);
     if (this.cinematic) return; // (the title's match: just the picture)
@@ -2620,7 +2623,7 @@ const Render3D = {
         pieces.push(this.placeOnSide(this.arenaPiece('EdgeCorner', { Accent: edgeAccent }), i, S + rim, -rim));
       }
       yield;
-      this.mergeStatic(root, pieces);
+      this.mergeStatic(root, pieces, !this.lite()); // (phones: its shadow falls where nobody sees it, and it's 200,000 triangles)
       yield;
     }
     // (the stone, rock and plank arenas: textures laid out by real size, see worldUV; tile: game units per tile)
@@ -2813,6 +2816,8 @@ const Render3D = {
     // (the first frame's work, before the shaders are made: some effects are only set up the first time they're updated)
     this.paintFloor(m); yield;
     this.update(m); yield;
+    yield* this.bakeShadows(m);
+    this.letGo(tid);
     yield* this.prewarm(m);
   },
 
@@ -3045,7 +3050,7 @@ const Render3D = {
     const maps = new Set();
     for (const o of list) for (const mt of [].concat(o.material)) for (const k of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (mt[k] && mt[k].image) maps.add(mt[k]);
     for (const t of Object.values(this.surfaces || {})) if (t.fresh && t.image) maps.add(t); // (the ones laid on by a shader of ours: triplanar)
-    for (const t of maps) { r.initTexture(t); gl.finish(); yield; } // (finish: so the graphics card's time counts too)
+    for (const t of maps) { r.initTexture(t); if (!t.onUpdate) t.fresh = false; gl.finish(); yield; } // (finish: so the graphics card's time counts too)
     for (let at = 0, n = 2; at < list.length;) {
       const some = list.slice(at, at + n), t = performance.now(), ms = Math.min(this.stepMs, 24);
       for (const o of some) o.layers.enable(L);
