@@ -1505,4 +1505,181 @@ class SkyTrain {
   }
 }
 
-const SKY = { train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
+// ---------- the Magnet Yard: the two poles ----------
+// A red and a blue magnet pole stand left and right of the middle. A bolt takes on the colour of the half of the floor it rolls over (a ring
+// round it shows which, bit by bit): its own colour pushes it away, the other pulls it in, so it flies in big curves. Every
+// so often the poles shiver and hum (the warning), then flip over and SWAP colours, and all the curves go the other way.
+// at: how far from the middle; r: a pole's size; reach: how far it's felt; pull: how hard (it steers, it never speeds a bolt up);
+// soak: how fast a bolt takes on the colour (per second); warn / flip: seconds the poles shiver, and take to turn over.
+const POLES = { at: 92, r: 20, reach: 270, pull: 1250, soak: 2.4, first: [11, 14], every: [11, 15], warn: 1.6, flip: 0.5 };
+class SkyPoles {
+  constructor(m) { Object.assign(this, { m, sign: 1, k: 1, state: 'on', t: rand(...POLES.first), hit: [0, 0] }); } // (sign: 1 the red pole's on the left; k: the same, turning)
+  intro() { this.m.tip('poles', ARENA.CX, ARENA.CY, 10, 'RED AND BLUE', 'Bolts take the colour of the floor. The same colour pushes them off, the other one pulls!', '#ff8a90', this.m.countdown + 3.5); }
+  blocks() { return [[this.px(0), ARENA.CY, 80], [this.px(1), ARENA.CY, 80]]; }
+  px(j) { return ARENA.CX + (j ? POLES.at : -POLES.at); }
+  colour(j) { return (j ? -1 : 1) * this.k; } // (1 red, -1 blue)
+  free(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0); }
+  update(dt) {
+    const m = this.m, P = POLES;
+    for (const j of [0, 1]) this.hit[j] = Math.max(0, this.hit[j] - dt * 4);
+    for (const b of m.balls) if (this.free(b)) { const to = b.x < ARENA.CX ? 1 : -1; b.pol = (b.pol || 0) + clamp(to - (b.pol || 0), -P.soak * dt, P.soak * dt); }
+    this.t -= dt;
+    if (this.state === 'on' && this.t <= 0) { this.state = 'warn'; this.t = P.warn; m.notice('THE POLES ARE SWAPPING!', '#e8dcff'); Sound.fx('charge', 0.9); }
+    else if (this.state === 'warn' && this.t <= 0) { this.state = 'flip'; this.t = P.flip; this.sign = -this.sign; Sound.fx('zap', 0.9); for (const j of [0, 1]) { m.rings.push({ x: this.px(j), y: ARENA.CY, r: 14, max: 130, color: '#e8dcff' }); m.burst(this.px(j), ARENA.CY, '#e8dcff', 14, 220); } }
+    else if (this.state === 'flip') { this.k = -this.sign + 2 * this.sign * Math.min(1, 1 - this.t / P.flip); if (this.t <= 0) { this.state = 'on'; this.k = this.sign; this.t = rand(...P.every); } }
+  }
+  floor(b, dt) {
+    if (!b.pol) return false;
+    let bent = false;
+    for (const j of [0, 1]) {
+      const dx = this.px(j) - b.x, dy = ARENA.CY - b.y, d = Math.hypot(dx, dy); if (d > POLES.reach || d < 1) continue;
+      const f = -b.pol * this.colour(j) * POLES.pull * (1 - d / POLES.reach) * dt / d;
+      b.vx += dx * f; b.vy += dy * f; bent = true;
+    }
+    return bent;
+  }
+  collide(b) {
+    for (const j of [0, 1]) if (this.m.bounceCircle(b, this.px(j), ARENA.CY, POLES.r, 1) !== null) { this.hit[j] = 1; b.pol = this.colour(j) || b.pol; this.m.burst(b.x, b.y, '#e8dcff', 6, 140); Sound.wall(Math.hypot(b.vx, b.vy)); } // (it takes the pole's own colour: off it goes)
+  }
+  css(v, a) { return v > 0 ? `rgba(255,92,80,${a})` : `rgba(86,170,255,${a})`; }
+  draw(ctx, solid) {
+    const t = this.m.time, C = ARENA.CY, shiver = this.state === 'warn' ? 0.5 + 0.5 * Math.sin(t * 22) : 0;
+    for (const j of [0, 1]) { // rings running in or out: which way it works on the colour of the floor round it
+      const x = this.px(j), c = this.colour(j), away = c * (j ? -1 : 1) > 0;
+      for (let q = 0; q < 3; q++) { let f = (t * 0.55 + q / 3) % 1; if (!away) f = 1 - f; ctx.strokeStyle = this.css(c, 0.42 * Math.sin(Math.PI * f) * (0.6 + 0.4 * Math.abs(this.k))); ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, C, 30 + 62 * f, 0, Math.PI * 2); ctx.stroke(); }
+      if (shiver) { ctx.strokeStyle = `rgba(240,230,255,${0.8 * shiver})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, C, 38, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    for (const b of this.m.balls) { // each bolt's colour, and the pull of the nearer pole on it
+      if (!b.pol || !this.free(b)) continue;
+      const v = b.pol, a = Math.min(1, Math.abs(v)); ctx.strokeStyle = this.css(v, 0.85 * a); ctx.lineWidth = 3.5;
+      for (const q of [0, 1]) { const w = t * 4 + q * Math.PI; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 9, w, w + 1.9); ctx.stroke(); }
+      const j = b.x < ARENA.CX ? 0 : 1, x = this.px(j), d = Math.hypot(b.x - x, b.y - C), s = 1 - d / 190; if (s <= 0 || d < 34) continue;
+      const pull = v * this.colour(j) < 0; ctx.strokeStyle = pull ? `rgba(255,240,170,${0.75 * s * a})` : `rgba(240,240,255,${0.5 * s * a})`; ctx.lineWidth = 3; ctx.setLineDash([9, 8]); ctx.lineDashOffset = (pull ? 1 : -1) * t * 70;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(x, C); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (solid) for (const j of [0, 1]) { ctx.fillStyle = this.css(this.colour(j), 1); ctx.beginPath(); ctx.arc(this.px(j), C, POLES.r, 0, Math.PI * 2); ctx.fill(); }
+  }
+  build3d(R) {
+    if (!R.models.magyard) return null;
+    return [0, 1].map(j => {
+      const g = new THREE.Group(), ball = new THREE.Group(), own = n => R.rideSurface(R.modelPiece('magyard', n)); g.add(own('MgPole')); ball.add(own('MgPoleBall')); ball.position.y = 22; g.add(ball);
+      const halo = R.halo('#ff6a58', 110); halo.position.y = 26; g.add(halo); at3(g, this.px(j), ARENA.CY); R.root.add(g); return { g, ball, halo, r: new THREE.Color('#ff5a48'), b: new THREE.Color('#4aa4ff') };
+    });
+  }
+  place3d(R, parts) {
+    if (!parts) return; const t = this.m.time;
+    parts.forEach((p, j) => {
+      const c = this.colour(j), warn = this.state === 'warn' ? 1 : 0; // (the ball is red on top and blue below: it turns over)
+      p.ball.rotation.set((1 - c) * Math.PI / 2 + warn * 0.16 * Math.sin(t * 38 + j), 0, warn * 0.12 * Math.sin(t * 31)); p.ball.position.y = 22 + 2.4 * Math.sin(t * 2 + j * 2) + 7 * Math.sin(Math.PI * (1 - Math.abs(this.k)));
+      p.ball.scale.setScalar(1 + 0.14 * this.hit[j]); p.halo.material.color.copy(c > 0 ? p.r : p.b); p.halo.material.opacity = 0.42 + 0.1 * Math.sin(t * 3 + j * 2) + 0.4 * this.hit[j] + warn * 0.35 * Math.abs(Math.sin(t * 19)); p.halo.scale.setScalar(110 + 40 * this.hit[j]);
+    });
+  }
+}
+
+// ---------- the Magnet Yard: the crane's car ----------
+// A shadow grows on the floor and the crane's magnet lowers a scrap car there and lets it drop: the bolts under and round it are shoved aside.
+// It stands about; bolts bounce off it and every hit dents it. The last one crushes it: it folds up into a cube that rattles, then
+// BURSTS and throws new bolts out. If nobody finishes it off, the magnet comes slamming down on it and does it.
+// hl / hw: half its length and width; hits: how many it takes; down / drop: seconds coming down, and falling the last bit; rattle: the cube's; stay:
+// before the magnet crushes it; bolts: thrown out; shock: how far its landing is felt.
+const CAR = { first: [6, 8], every: [7, 10], hl: 47, hw: 21, hits: 3, down: 1.9, drop: 0.28, rattle: 1, stay: 14, stamp: 0.6, bolts: [1, 2, 2], shock: 105, high: 470, hang: 62 };
+class SkyCar {
+  constructor(m) { Object.assign(this, { m, state: 'away', t: rand(...CAR.first), px: ARENA.CX, py: ARENA.CY, a: 0, hits: 0, jolt: 0, cool: 0, tint: 0, stamped: false }); }
+  spot() { // out in the open: clear of the goals, the pillars, the poles and the power-ups
+    const m = this.m, S = ARENA.S / 2 - 165;
+    for (let n = 0; n < 40; n++) {
+      const x = ARENA.CX + rand(-S, S), y = ARENA.CY + rand(-S, S);
+      if (m.sky.some(h => h.px && h.blocks && h !== this && h.blocks().some(([a, b]) => Math.hypot(a - x, b - y) < 88)) || m.powerups.some(o => Math.hypot(o.x - x, o.y - y) < 100) || m.pillars.some(p => Math.hypot(p.x - x, p.y - y) < CFG.pillar + 80)) continue;
+      this.px = x; this.py = y; this.a = rand(0, Math.PI); return true;
+    }
+    return false;
+  }
+  blocks() { return this.state === 'away' ? [] : [[this.px, this.py, 105]]; }
+  there() { return this.state === 'sit' || this.state === 'stamp' || this.state === 'cube'; }
+  half() { return this.state === 'cube' ? [21, 21] : [CAR.hl, CAR.hw]; }
+  free(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0); }
+  update(dt) {
+    const m = this.m, C = CAR;
+    this.jolt = Math.max(0, this.jolt - dt * 3.5); this.cool = Math.max(0, this.cool - dt); this.t -= dt;
+    if (this.state === 'away') {
+      if (this.t > 0 || m.endTimer > 0) return;
+      if (!this.spot()) { this.t = 0.8; return; }
+      this.state = 'down'; this.t = C.down; this.hits = 0; this.tint = (this.tint + 1) % 3;
+      m.tip('car', this.px, this.py, 10, 'THE CRANE\'S CAR', 'Hit it 3 times and it\'s crushed into a cube, then it bursts and throws out bolts!', '#ffc534');
+      Sound.count();
+    } else if (this.state === 'down') { if (this.t <= 0) { this.state = 'drop'; this.t = C.drop; } }
+    else if (this.state === 'drop') { if (this.t <= 0) this.land(); }
+    else if (this.state === 'sit') { if (this.t <= 0) { this.state = 'stamp'; this.t = C.stamp; Sound.count(); } }
+    else if (this.state === 'stamp') { if (this.t <= 0) { this.crush(); this.stamped = true; } }
+    else if (this.state === 'cube') { if (this.t <= 0) this.burst(); }
+  }
+  crush() { const m = this.m; this.stamped = false; this.hits = CAR.hits; this.jolt = 1; this.state = 'cube'; this.t = CAR.rattle; Sound.smash(); m.burst(this.px, this.py, '#c8a890', 22, 260); }
+  land() {
+    const m = this.m; this.state = 'sit'; this.t = CAR.stay; this.jolt = 1;
+    for (const b of m.balls) { // the thud rolls the bolts near it away
+      if (!this.free(b)) continue; this.bump(b);
+      const dx = b.x - this.px, dy = b.y - this.py, d = Math.hypot(dx, dy) || 1; if (d > CAR.shock) continue;
+      const sp = Math.max(Math.hypot(b.vx, b.vy), CFG.minSpeed); b.vx = dx / d * sp; b.vy = dy / d * sp; b.curve = null;
+    }
+    m.burst(this.px, this.py, '#c8a890', 26, 260); m.rings.push({ x: this.px, y: this.py, r: 30, max: CAR.shock + 20, color: '#ffd8a0' }); Sound.fx('land');
+  }
+  // Push b out of the car (a box turned by a) and bounce it; true if it touched.
+  bump(b) {
+    const [hl, hw] = this.half(), c = Math.cos(this.a), s = Math.sin(this.a), dx = b.x - this.px, dy = b.y - this.py, u = dx * c + dy * s, w = dy * c - dx * s;
+    let cu = clamp(u, -hl, hl), cw = clamp(w, -hw, hw), nu = u - cu, nw = w - cw, d = Math.hypot(nu, nw); if (d >= b.r) return false;
+    if (d < 0.01) { d = 1; if (hl - Math.abs(u) < hw - Math.abs(w)) { nu = Math.sign(u) || 1; nw = 0; cu = nu * hl; } else { nu = 0; nw = Math.sign(w) || 1; cw = nw * hw; } } // (its middle is inside: out by the nearest side)
+    nu /= d; nw /= d; const nx = nu * c - nw * s, ny = nu * s + nw * c, eu = cu + nu * (b.r + 0.5), ew = cw + nw * (b.r + 0.5);
+    b.x = this.px + eu * c - ew * s; b.y = this.py + eu * s + ew * c;
+    const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.curve = null; }
+    return true;
+  }
+  collide(b) {
+    if (!this.there() || !this.free(b) || !this.bump(b)) return;
+    Sound.wall(Math.hypot(b.vx, b.vy));
+    if (this.state !== 'sit' || this.cool > 0) return;
+    const m = this.m; this.cool = 0.22; this.hits += b.heavy > 0 ? 2 : 1; this.jolt = 1; m.burst(b.x, b.y, '#ffd890', 14, 220); // (a wrecking ball counts double)
+    if (this.hits >= CAR.hits) this.crush(); else Sound.fx('land', 0.7);
+  }
+  burst() {
+    const m = this.m, n = CAR.bolts[m.difficulty], a0 = rand(0, Math.PI * 2);
+    for (let k = 0; k < n; k++) { const a = a0 + k * Math.PI * 2 / n, b = skyBolt(m, this.px + Math.cos(a) * 26, this.py + Math.sin(a) * 26, a, 99, 0.75, true); if (b) b.pol = 0; }
+    this.state = 'away'; this.t = rand(...CAR.every);
+    for (const c of ['#e23c46', '#3a9a98', '#ffc534', '#9aa4b8']) m.burst(this.px, this.py, c, 14, 380);
+    m.rings.push({ x: this.px, y: this.py, r: 16, max: 150, color: '#ffd8a0' }); Sound.smash(); Sound.launch();
+  }
+  draw(ctx, solid) {
+    const { px: x, py: y } = this, t = this.m.time, C = CAR;
+    if (this.state === 'down' || this.state === 'drop') { // its shadow, and a striped box where it lands
+      const f = this.state === 'drop' ? 1 : 1 - this.t / C.down;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(this.a); ctx.fillStyle = `rgba(8,4,12,${0.16 + 0.4 * f})`; const k = 1.7 - 0.7 * f; ctx.beginPath(); ctx.ellipse(0, 0, C.hl * k * 1.1, C.hw * k * 1.25, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = `rgba(255,200,60,${0.55 + 0.35 * Math.sin(t * 12)})`; ctx.lineWidth = 5; ctx.setLineDash([14, 10]); ctx.lineDashOffset = -t * 40; ctx.strokeRect(-C.hl - 9, -C.hw - 9, C.hl * 2 + 18, C.hw * 2 + 18); ctx.setLineDash([]); ctx.restore();
+    } else if (this.state === 'cube') { ctx.strokeStyle = `rgba(255,120,60,${0.5 + 0.5 * Math.sin(t * 24)})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 40, 0, Math.PI * 2); ctx.stroke(); }
+    if (solid && this.there()) { const [hl, hw] = this.half(); ctx.save(); ctx.translate(x, y); ctx.rotate(this.a); ctx.fillStyle = '#3a9a98'; ctx.fillRect(-hl, -hw, hl * 2, hw * 2); ctx.restore(); }
+  }
+  build3d(R) {
+    if (!R.models.magyard) return null;
+    const own = (n, s) => { const o = R.modelPiece('magyard', n); o.scale.multiplyScalar(s); return R.rideSurface(o); }, root = new THREE.Group(), lift = new THREE.Group();
+    const paint = [], cars = ['MgDrop0', 'MgDrop1', 'MgDrop2'].map(n => { const g = new THREE.Group(); g.add(own(n, 0.5)); g.traverse(q => { if (q.isMesh && q.material.name === 'MgPaint') paint.push(q.material); }); root.add(g); return g; }), cube = new THREE.Group(), cb = own('MgCube1', 0.86); cb.position.y = 0; cube.add(cb); root.add(cube);
+    lift.add(own('MgLifter', 0.5)); const chain = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 700, 8), mat3('#6a7080', { metalness: 0.3, roughness: 0.5 })); chain.position.y = 348; lift.add(chain); root.add(lift); root.traverse(n => { if (n.isMesh) n.castShadow = true; }); R.root.add(root);
+    const smoke = Array.from({ length: 7 }, (_, k) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: R.puffTexture(), color: '#d4ccd0', transparent: true, opacity: 0, depthWrite: false })); s.visible = false; root.add(s); return { s, k }; });
+    return { root, cars, cube, lift, smoke, paint, was: -1 };
+  }
+  place3d(R, p) {
+    if (!p) return; const t = this.m.time, C = CAR, s = this.state; p.root.visible = s !== 'away'; if (!p.root.visible) return;
+    at3(p.root, this.px, this.py); p.root.rotation.y = Math.PI / 2 - this.a;
+    let h = 0, lh = null;
+    if (s === 'down') { const f = 1 - this.t / C.down, e = 1 - (1 - f) ** 2.2; h = C.hang + C.high * (1 - e); lh = h; }
+    else if (s === 'drop') { const f = 1 - this.t / C.drop; h = C.hang * (1 - f * f); lh = C.hang + 260 * f * f; }
+    else if (s === 'stamp') { const f = 1 - this.t / C.stamp; lh = 420 * (1 - f * f); }
+    else if (s === 'cube' && C.rattle - this.t < 0.95 && this.stamped) lh = -6 + 1500 * Math.max(0, C.rattle - this.t - 0.12) ** 1.4; // (the magnet, up again off the cube)
+    else if (s === 'sit' && C.stay - this.t < 0.7) lh = C.hang + 260 + 420 * (C.stay - this.t); // (the magnet going up again)
+    p.lift.visible = lh !== null; if (lh !== null) { p.lift.position.y = lh + 124; p.lift.rotation.z = 0.05 * Math.sin(t * 2.4); }
+    const n = Math.min(2, this.hits), j = this.jolt, car = s !== 'cube'; p.cube.visible = !car; // (n: how battered it is)
+    if (p.was !== this.tint) { p.was = this.tint; for (const q of p.paint) q.color.set(['#2f9c98', '#d8343f', '#f0b020'][this.tint]); }
+    for (const q of p.smoke) { const f = (t * 0.8 + q.k / 7) % 1; q.s.visible = (n > 1 && car && s !== 'down' && s !== 'drop') || !car; if (q.s.visible) { q.s.position.set(6 * Math.sin(q.k * 2.3), 26 + 62 * f, (car ? 32 : 0) + 6 * Math.cos(q.k * 3.1)); q.s.scale.setScalar(13 + 30 * f); q.s.material.opacity = 0.62 * Math.sin(Math.PI * Math.min(1, f * 1.1)); } }
+    p.cars.forEach((g, k) => { g.visible = car && k === n; if (!g.visible) return; const q = 1 - 0.24 * j * Math.max(0, Math.cos(j * 6)); g.scale.set(1 + (1 - q) * 0.3, q, 1); g.position.y = h + 3 * j * Math.abs(Math.sin(j * 9)); g.rotation.set(0, 0, h > 0 ? 0.05 * Math.sin(t * 2.4) : 0); });
+    if (!car) { const f = 1 - this.t / C.rattle, e = Math.min(1, f * 5), w = 0.1 + 0.25 * f; p.cube.scale.set(1.9 - 0.9 * e, 0.6 + 0.4 * e + 0.1 * f * Math.sin(t * 50), 1.2 - 0.2 * e); p.cube.position.y = 9 * f * Math.abs(Math.sin(t * 26)); p.cube.rotation.set(w * Math.sin(t * 41) * 0.5, w * Math.sin(t * 33), w * Math.sin(t * 37) * 0.5); }
+  }
+}
+
+const SKY = { poles: SkyPoles, car: SkyCar, train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
