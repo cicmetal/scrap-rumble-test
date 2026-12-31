@@ -441,6 +441,7 @@ const NEON_STAGE = { name: 'Neon Grid', short: 'Neon', theme: 'neon', lives: 10,
 //     'frost' (the frozen lake: the middle breaks open and swallows bolts, a cold wind blows them and refreezes it),
 //     'eruption' (a corner pillar erupts, shooting out 5 bolts), 'well' (a black hole),
 //     'gates' (paired warp gates), 'pyramid' and 'sands' (the Scrap Dig), 'neon' (Inside the Arcade's lights)
+//     'waltz' (the Hall of Mirrors' two dancing mirrors),
 //     'poles' and 'car' (the Magnet Yard: two magnet poles that bend bolts, a car dropped by the crane),
 //     'train' (the Giant Toy Box's train drives across from drum to drum),
 //     'bloom' (the Blossom Castle's great flower: its petals stand up and turn), 'love' (ties two bolts together with a string of hearts)
@@ -477,7 +478,7 @@ const STAGES = [
 // The arenas outside the cup: four more homes, for Quick Match (they take turns with the Sky Shipyard) and Versus.
 const HOME_ARENAS = [
   { name: 'Blossom Castle',   short: 'Castle',   theme: 'garden',  home: 'haru',    lives: CFG.lives, sky: ['bloom', 'love'], tip: 'Haru\'s home, a castle in the sky. The great blossom rises and turns, then BLOOMS! And now and then two bolts fall in love.' },
-  { name: 'Hall of Mirrors',  short: 'Mirrors',  theme: 'mirror',  home: 'chrome',  lives: CFG.lives, sky: ['gates'], tip: 'Chrome\'s home, a ballroom of mirrors. Bolts that roll into a magic mirror come out of its twin!' },
+  { name: 'Hall of Mirrors',  short: 'Mirrors',  theme: 'mirror',  home: 'chrome',  lives: CFG.lives, sky: ['waltz'], tip: 'Chrome\'s home, a ballroom of mirrors. Two of them waltz: crack the glass 3 times and the reflections fly out as bolts!' },
   { name: 'Magnet Yard',      short: 'Magnets',  theme: 'scrap',   home: 'magna',   lives: CFG.lives, sky: ['poles', 'car'], tip: 'Magna\'s home, a scrapyard under a giant magnet. Two poles bend every bolt, and the crane drops cars to crush!' },
   { name: 'Giant Toy Box',    short: 'Toys',     theme: 'toybox',  home: 'spinner', lives: CFG.lives, sky: ['train'], tip: 'Spinner\'s home, a toy box for giants. The toy train drives right through: its open wagons catch bolts and the chimney fires them!' },
 ];

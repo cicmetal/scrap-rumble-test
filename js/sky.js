@@ -23,6 +23,17 @@ function skyBolt(m, x, y, a, cap, speedK = 0.7, burst = false) {
 }
 const at3 = (o, x, y, h = 0) => o.position.set(x - ARENA.CX, h, y - ARENA.CY);
 
+// A bolt against a box turned by a (hl, hw: half its length and width): pushes it out and bounces it; the way it bounced ([nx, ny]), or null.
+function turnedBox(b, x, y, a, hl, hw) {
+  const c = Math.cos(a), s = Math.sin(a), dx = b.x - x, dy = b.y - y, u = dx * c + dy * s, w = dy * c - dx * s;
+  let cu = clamp(u, -hl, hl), cw = clamp(w, -hw, hw), nu = u - cu, nw = w - cw, d = Math.hypot(nu, nw); if (d >= b.r) return null;
+  if (d < 0.01) { d = 1; if (hl - Math.abs(u) < hw - Math.abs(w)) { nu = Math.sign(u) || 1; nw = 0; cu = nu * hl; } else { nu = 0; nw = Math.sign(w) || 1; cw = nw * hw; } } // (its middle is inside: out by the nearest side)
+  nu /= d; nw /= d; const nx = nu * c - nw * s, ny = nu * s + nw * c, eu = cu + nu * (b.r + 0.5), ew = cw + nw * (b.r + 0.5);
+  b.x = x + eu * c - ew * s; b.y = y + eu * s + ew * c;
+  const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.curve = null; }
+  return [nx, ny];
+}
+
 // ---------- Frost Shelf: the frozen lake ----------
 // One sheet of slippery ice over a lake (sleds slide on it, see Match.move). Now and then the ice in the middle, where
 // the outpost's snowflake is, cracks (white cracks spread across the emblem: the warning) and BREAKS open into icy
@@ -1625,13 +1636,7 @@ class SkyCar {
   }
   // Push b out of the car (a box turned by a) and bounce it; true if it touched.
   bump(b) {
-    const [hl, hw] = this.half(), c = Math.cos(this.a), s = Math.sin(this.a), dx = b.x - this.px, dy = b.y - this.py, u = dx * c + dy * s, w = dy * c - dx * s;
-    let cu = clamp(u, -hl, hl), cw = clamp(w, -hw, hw), nu = u - cu, nw = w - cw, d = Math.hypot(nu, nw); if (d >= b.r) return false;
-    if (d < 0.01) { d = 1; if (hl - Math.abs(u) < hw - Math.abs(w)) { nu = Math.sign(u) || 1; nw = 0; cu = nu * hl; } else { nu = 0; nw = Math.sign(w) || 1; cw = nw * hw; } } // (its middle is inside: out by the nearest side)
-    nu /= d; nw /= d; const nx = nu * c - nw * s, ny = nu * s + nw * c, eu = cu + nu * (b.r + 0.5), ew = cw + nw * (b.r + 0.5);
-    b.x = this.px + eu * c - ew * s; b.y = this.py + eu * s + ew * c;
-    const vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.curve = null; }
-    return true;
+    return !!turnedBox(b, this.px, this.py, this.a, ...this.half());
   }
   collide(b) {
     if (!this.there() || !this.free(b) || !this.bump(b)) return;
@@ -1682,4 +1687,113 @@ class SkyCar {
   }
 }
 
-const SKY = { poles: SkyPoles, car: SkyCar, train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
+// ---------- the Hall of Mirrors: the waltz ----------
+// Two mirrors, a gentleman and a lady, waltz round each other in the middle of the ballroom, wandering a little as they go. Bolts bounce off
+// their glass, and each time the glass cracks and KEEPS A REFLECTION of that bolt (a light in it, in the colour of whoever hit it). At the
+// third the mirror SHATTERS and the reflections fly out as real bolts, for a while; the empty frame dances on (bolts go through it) until the shards fly
+// back and mend it. Now and then the music swells: they swing out wide and whirl round, much faster.
+// hl / hw: half a mirror's width and thickness; near / far / wide: how far each is from the middle of the pair (breathing between near and far; wide in a
+// whirl); turn / whirl: how fast they go round; roam: how far the pair wanders; crack: how many hits; out: seconds the reflections last; gone / mend:
+// seconds the frame's empty, and the shards take to fly back; swell: seconds of a whirl.
+const WALTZ = { hl: 30, hw: 5, near: 64, far: 96, wide: 122, turn: 0.72, whirl: 2.5, roam: 52, crack: 3, out: 7, n: [2, 2, 3], gone: 4.5, mend: 0.9, first: [10, 13], every: [10, 14], warn: 1.1, swell: 3.2 };
+class SkyWaltz {
+  constructor(m) {
+    Object.assign(this, { m, px: ARENA.CX, py: ARENA.CY, a: rand(0, 6), r: WALTZ.near, w: WALTZ.turn, state: 'waltz', t: rand(...WALTZ.first), dir: 1,
+      pair: [0, 1].map(() => ({ x: 0, y: 0, a: 0, hits: 0, seen: [], broken: 0, cool: 0, jolt: 0, spin: 0 })) });
+    this.step(0);
+  }
+  intro() { this.m.tip('waltz', this.px, this.py, 10, 'THE WALTZ', 'Bolts bounce off the mirrors and leave their reflection in the glass. After 3 it SHATTERS and they fly out!', '#cfe0ff', this.m.countdown + 3.5); }
+  blocks() { return [[ARENA.CX, ARENA.CY, 185]]; }
+  free(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0); }
+  step(dt) { // where the dance has got to
+    const W = WALTZ, t = this.m.time, big = this.state === 'swell';
+    this.w += ((big ? W.whirl : W.turn) - this.w) * Math.min(1, dt * 2.2); this.a += this.w * this.dir * dt;
+    this.r += ((big ? W.wide : (W.near + W.far) / 2 + (W.far - W.near) / 2 * Math.sin(t * 0.9)) - this.r) * Math.min(1, dt * 2.5);
+    this.px = ARENA.CX + W.roam * Math.sin(t * 0.23); this.py = ARENA.CY + W.roam * Math.sin(t * 0.31 + 1);
+    this.pair.forEach((p, j) => {
+      const a = this.a + j * Math.PI; p.spin += this.w * 0.55 * this.dir * dt * (j ? 1 : -1);
+      p.x = this.px + Math.cos(a) * this.r; p.y = this.py + Math.sin(a) * this.r; p.a = a + Math.PI / 2 + p.spin; // (a: along the glass)
+    });
+  }
+  update(dt) {
+    const m = this.m, W = WALTZ;
+    this.t -= dt;
+    if (this.state === 'waltz' && this.t <= 0) { this.state = 'warn'; this.t = W.warn; m.notice('THE MUSIC SWELLS!', '#cfe0ff'); Sound.fx('charge', 0.7); }
+    else if (this.state === 'warn' && this.t <= 0) { this.state = 'swell'; this.t = W.swell; Sound.fx('boost', 0.7); }
+    else if (this.state === 'swell' && this.t <= 0) { this.state = 'waltz'; this.t = rand(...W.every); this.dir = -this.dir; }
+    this.step(dt);
+    for (const p of this.pair) {
+      p.cool = Math.max(0, p.cool - dt); p.jolt = Math.max(0, p.jolt - dt * 3);
+      if (p.broken > 0 && (p.broken = Math.max(0, p.broken - dt)) === 0) { p.hits = 0; p.seen = []; p.jolt = 0.6; m.burst(p.x, p.y, '#e8f2ff', 12, 160); Sound.fx('crack', 0.4); }
+    }
+  }
+  collide(b) {
+    if (!this.free(b)) return;
+    const m = this.m, W = WALTZ;
+    for (const p of this.pair) {
+      if (p.broken > 0 || Math.hypot(b.x - p.x, b.y - p.y) > W.hl + b.r + 8 || !turnedBox(b, p.x, p.y, p.a, W.hl, W.hw)) continue;
+      Sound.wall(Math.hypot(b.vx, b.vy));
+      if (p.cool > 0) return;
+      p.cool = 0.25; p.jolt = 1; p.hits += b.heavy > 0 ? W.crack : 1; p.seen.push(b.owner); // (a wrecking ball goes straight through the lot)
+      m.burst(b.x, b.y, '#e8f2ff', 10, 200);
+      if (p.hits >= W.crack) this.shatter(p); else Sound.fx('crack');
+      return;
+    }
+  }
+  shatter(p) {
+    const m = this.m, W = WALTZ, n = W.n[m.difficulty], sp = m.speedCap() * 0.66;
+    p.broken = W.gone + W.mend; p.jolt = 1;
+    for (let k = 0; k < n && m.balls.length < SKY_BURST_MAX && !(m.endTimer > 0); k++) { // the reflections: out to both sides of the glass, each still its hitter's
+      const a = p.a + (k % 2 ? 1 : -1) * Math.PI / 2 + rand(-0.55, 0.55), o = p.seen[k % p.seen.length], b = m.spawnBall(p.x + Math.cos(a) * 22, p.y + Math.sin(a) * 22, Math.cos(a) * sp, Math.sin(a) * sp, o >= 0 && m.players[o] && m.players[o].alive ? o : -1, true);
+      b.temp = W.out; b.ignore = -1;
+    }
+    m.burst(p.x, p.y, '#ffffff', 30, 380); m.burst(p.x, p.y, '#a9c8ff', 20, 280); m.rings.push({ x: p.x, y: p.y, r: 14, max: 130, color: '#dfeaff' }); Sound.fx('shatter');
+  }
+  draw(ctx, solid) {
+    const t = this.m.time, W = WALTZ, S = this.state, k = S === 'warn' ? 0.5 + 0.5 * Math.sin(t * 16) : S === 'swell' ? 0.7 : 0.22;
+    ctx.strokeStyle = `rgba(214,228,255,${0.6 * k})`; ctx.lineWidth = S === 'waltz' ? 2.5 : 5; ctx.setLineDash([4, 16]); ctx.lineDashOffset = -this.a * 70; // the steps of the dance on the floor
+    ctx.beginPath(); ctx.arc(this.px, this.py, S === 'warn' ? W.wide : this.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    if (!solid) return;
+    for (const p of this.pair) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.globalAlpha = p.broken > 0 ? 0.3 : 1; ctx.fillStyle = '#dfeaff'; ctx.fillRect(-W.hl, -W.hw, W.hl * 2, W.hw * 2); ctx.restore(); }
+  }
+  build3d(R) {
+    if (!R.models.mirrors) return null;
+    const N = 16, crack = [1, 2].map(n => R.canvasTex('glasscrack' + n, 256, 384, (g, w, h) => { // cracks running out from where it was hit
+      g.clearRect(0, 0, w, h); const rnd = R.seeded(40 + n * 7);
+      for (let q = 0; q < n; q++) { const cx = w * (q ? 0.68 : 0.36), cy = h * (q ? 0.64 : 0.36); for (let k = 0; k < 11; k++) { let a = k / 11 * 6.283 + rnd() * 0.4, x = cx, y = cy; for (const [c, lw, off] of [['rgba(16,22,44,0.8)', 8, 3], ['rgba(255,255,255,1)', 4.5, 0]]) { const s = R.seeded(k * 13 + q * 97 + n); let ax = a, px = cx + off, py = cy + off; g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(px, py); for (let e = 0; e < 7; e++) { ax += (s() - 0.5) * 0.7; px += Math.cos(ax) * 22; py += Math.sin(ax) * 22; g.lineTo(px, py); } g.stroke(); } }
+        g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 3.5; for (const r of [16, 34]) { g.beginPath(); for (let k = 0; k <= 11; k++) g.lineTo(cx + Math.cos(k / 11 * 6.283) * r * (0.8 + 0.4 * rnd()), cy + Math.sin(k / 11 * 6.283) * r * (0.8 + 0.4 * rnd())); g.stroke(); } }
+    }));
+    const shine = (R.mirrorMat || new THREE.MeshBasicMaterial({ color: '#dfeaff', side: THREE.DoubleSide })).clone(); if (shine.envMap) shine.color.setRGB(2.1, 2.3, 2.75); shine.userData = {}; // (brighter than the ones on the walls: it's a dark floor)
+    const glassOf = o => { const L = []; o.traverse(q => { if (q.isMesh && q.material.name === 'MhGlass') { q.material = shine; L.push(q); } }); return L; };
+    R.dancers = [];
+    return this.pair.map((_, j) => {
+      const g = new THREE.Group(), body = new THREE.Group(), o = R.rideSurface(R.modelPiece('mirrors', j ? 'MhLady' : 'MhGent')); body.add(o); g.add(body); R.root.add(g); R.dancers.push(g);
+      const H = 74, cracks = [-1, 1].map(s => { const q = new THREE.Mesh(new THREE.PlaneGeometry(50, 78), new THREE.MeshBasicMaterial({ map: crack[0], transparent: true, depthWrite: false })); q.position.set(0, H, s * 3.2); q.rotation.y = s < 0 ? Math.PI : 0; q.visible = false; body.add(q); return q; });
+      const seen = [0, 1, 2].flatMap(k => [-1, 1].map(s => { const q = new THREE.Mesh(new THREE.CircleGeometry(6.5, 22), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false })); q.position.set(s * (k % 2 ? 11 : -10), H + [16, -2, -19][k], s * 2.9); q.rotation.y = s < 0 ? Math.PI : 0; q.visible = false; body.add(q); return { q, k }; }));
+      const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-7, -8, 0, 8, -5, 0, 1, 10, 0], 3)); tri.computeVertexNormals();
+      const shards = new THREE.InstancedMesh(tri, shine, N); shards.userData.ownGeo = true; shards.frustumCulled = false; shards.visible = false; body.add(shards);
+      return { g, body, glass: glassOf(o), cracks, crack, seen, shards, N, H, o: new THREE.Object3D() };
+    });
+  }
+  place3d(R, parts) {
+    if (!parts) return; const t = this.m.time, W = WALTZ;
+    parts.forEach((P, j) => {
+      const p = this.pair[j], whole = p.broken <= 0, lean = 0.05 + 0.035 * this.w;
+      at3(P.g, p.x, p.y, 2.5 * Math.abs(Math.sin(t * 4.7 + j * 1.57))); P.g.rotation.y = -p.a; // (one, two, three; one, two, three)
+      P.body.rotation.set(lean * Math.sin(t * 2.35 + j) + 0.16 * p.jolt * Math.sin(p.jolt * 11), 0, lean * Math.cos(t * 2.35 + j * 2));
+      for (const q of P.glass) q.visible = whole;
+      for (const q of P.cracks) { q.visible = whole && p.hits > 0; if (q.visible) q.material.map = P.crack[Math.min(2, p.hits) - 1]; }
+      for (const { q, k } of P.seen) { q.visible = whole && k < p.seen.length; if (!q.visible) continue; const c = this.m.players[p.seen[k]]; q.material.color.set(c ? c.char.color : '#ffffff'); q.scale.setScalar(1 + 0.12 * Math.sin(t * 6 + k * 2)); }
+      const gone = W.gone + W.mend - p.broken, back = p.broken < W.mend ? 1 - p.broken / W.mend : 0; P.shards.visible = !whole && (gone < 1.3 || back > 0); if (!P.shards.visible) return;
+      for (let k = 0; k < P.N; k++) { // the pieces: flung out and falling, or flying back into the frame
+        const u = hash(k * 3 + j * 50), v = hash(k * 7 + 11 + j * 50), w = hash(k * 11 + 5 + j * 50), x0 = (u - 0.5) * 42, y0 = P.H + (v - 0.5) * 62, sd = w > 0.5 ? 1 : -1, O = P.o;
+        const e = back > 0 ? (1 - back) ** 2 : gone, vx = x0 * 3 + (u - 0.5) * 60, vz = sd * (70 + 150 * w);
+        if (back > 0) O.position.set(x0 + vx * 0.9 * e, y0 + 40 * Math.sin(Math.PI * back) - 40 * e, vz * 0.8 * e); else O.position.set(x0 + vx * e, Math.max(1.5, y0 + 90 * v * e - 330 * e * e), vz * e);
+        O.rotation.set(e * (5 + 9 * u), e * (4 + 8 * v), e * 6 * w); O.scale.setScalar((0.75 + 0.6 * w) * (back > 0 ? Math.min(1, back * 4) : Math.min(1, (1.3 - gone) * 4))); O.updateMatrix(); P.shards.setMatrixAt(k, O.matrix);
+      }
+      P.shards.instanceMatrix.needsUpdate = true;
+    });
+  }
+}
+
+const SKY = { waltz: SkyWaltz, poles: SkyPoles, car: SkyCar, train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };

@@ -18,7 +18,7 @@
 
 const NET = {
   game: '89e5b616-af1f-49d5-9ed2-2069447e7ddb', // our id on Poki's network (any fixed id; players only meet inside it)
-  v: 9, // bump whenever the match or these messages change: only the same version can play together
+  v: 10, // bump whenever the match or these messages change: only the same version can play together
   lib: 'lib/netlib.js', // (@poki/netlib 0.0.21, dist/legacy.js)
   max: 4,
   every: 1 / 20,   // seconds between the host's updates
