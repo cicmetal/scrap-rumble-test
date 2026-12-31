@@ -1116,4 +1116,219 @@ class SkySands {
   place3d() {}
 }
 
-const SKY = { neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
+// ---------- the Blossom Castle: the great blossom ----------
+// The flower on the floor is real: five petals lying flat round a gold ring. Now and then they quiver and glow (the
+// warning), then stand up into a cup that turns like a revolving door: bolts bounce off the petals inside and out, get in
+// and out through the gaps between them, and the golden heart in the middle knocks them about. In the end the whole
+// flower BLOOMS: the petals drop open at once and everything in or near it flies outwards.
+// r: where the petals stand; reach: how far they lie when flat; half: half a petal's width round the ring (radians); th: how
+// thick a petal is to a bolt; core: the golden heart; spin: how fast the cup turns (radians a second); solid: how far up
+// (0-1) a petal has to be to stop a bolt; kick: how fast the bloom throws bolts out (of the match's speed limit).
+const BLOOM = { n: 5, r: 93, reach: 172, half: 0.36, th: 5, core: 18, first: [5, 7], warn: 1.4, rise: 0.8, stay: [11, 14], spin: 0.62,
+  wind: 0.9, open: 0.4, down: [7, 10], solid: 0.35, kick: 0.72 };
+class SkyBloom {
+  constructor(m) {
+    Object.assign(this, { m, x: ARENA.CX, y: ARENA.CY, clear: BLOOM.reach + 26, state: 'flat', t: rand(...BLOOM.first), k: 0, a: 0, w: 0, dir: pick([-1, 1]),
+      flash: 0, hit: [0, 0, 0, 0, 0] });
+  }
+  intro() { this.m.tip('bloom', this.x, this.y, 10, 'THE GREAT BLOSSOM', 'The flower stands up and turns: bolts go in and out between its petals. Then it BLOOMS and throws them all out!', '#ff8fbe', this.m.countdown + 3.5); }
+  at(k) { return this.a - Math.PI / 2 + k * Math.PI * 2 / BLOOM.n; } // (which way petal k points)
+  loose(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0); }
+  update(dt) {
+    const m = this.m, B = BLOOM, step = Math.PI * 2 / B.n;
+    this.flash = Math.max(0, this.flash - dt);
+    for (let k = 0; k < B.n; k++) this.hit[k] = Math.max(0, this.hit[k] - dt * 3);
+    this.t -= dt;
+    let want = 0;
+    if (this.state === 'flat') {
+      const rest = Math.round(this.a / step) * step; // (it settles back into its bed)
+      this.a += (rest - this.a) * Math.min(1, dt * 3);
+      if (this.t <= 0) { this.a = 0; this.state = 'warn'; this.t = B.warn; m.notice('THE BLOSSOM WAKES!', '#ff8fbe'); Sound.fx('charge', 0.7); }
+    } else if (this.state === 'warn') {
+      if (this.t <= 0) { this.state = 'rise'; this.t = B.rise; Sound.fx('boost', 0.8); }
+    } else if (this.state === 'rise') {
+      this.k = 1 - Math.max(0, this.t) / B.rise;
+      if (this.t <= 0) { this.state = 'up'; this.k = 1; this.t = rand(...B.stay); }
+    } else if (this.state === 'up') {
+      want = B.spin * this.dir;
+      if (this.t <= 0) { this.state = 'wind'; this.t = B.wind; Sound.fx('charge', 1); }
+    } else if (this.state === 'wind') { // it turns faster and faster, glowing: the bloom's coming
+      want = B.spin * 4 * this.dir;
+      if (this.t <= 0) this.burstOpen();
+    } else if (this.state === 'open') {
+      want = 0;
+      this.k = Math.max(0, this.t / B.open);
+      if (this.t <= 0) { this.state = 'flat'; this.k = 0; this.t = rand(...B.down); this.dir = -this.dir; }
+    }
+    this.w += (want - this.w) * Math.min(1, dt * (this.state === 'open' || this.state === 'flat' ? 6 : 2.5));
+    if (this.state !== 'flat') this.a += this.w * dt;
+  }
+  burstOpen() {
+    const m = this.m;
+    this.state = 'open'; this.t = BLOOM.open; this.flash = 0.6;
+    for (const b of m.balls) {
+      if (!this.loose(b)) continue;
+      const dx = b.x - this.x, dy = b.y - this.y, d = Math.hypot(dx, dy);
+      if (d > BLOOM.reach + b.r) continue;
+      const a = d > 6 ? Math.atan2(dy, dx) : rand(0, Math.PI * 2), sp = Math.min(m.speedCap(), Math.max(Math.hypot(b.vx, b.vy), m.speedCap() * BLOOM.kick));
+      b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; b.curve = null;
+    }
+    m.burst(this.x, this.y, '#ff8fbe', 34, 420); m.burst(this.x, this.y, '#fff0f6', 22, 300);
+    m.rings.push({ x: this.x, y: this.y, r: 24, max: 210, color: '#ffb0d2' });
+    Sound.fx('launch', 1); Sound.power(0.8);
+  }
+  // The petals are five pieces of a round wall; a bolt bounces off the nearest point of each, from inside and out.
+  collide(b) {
+    const m = this.m, B = BLOOM;
+    if (this.k < B.solid || this.state === 'open') return;
+    if (m.bounceCircle(b, this.x, this.y, B.core, 1) !== null) { this.flash = Math.max(this.flash, 0.25); Sound.wall(Math.hypot(b.vx, b.vy)); }
+    const dx = b.x - this.x, dy = b.y - this.y, d = Math.hypot(dx, dy);
+    if (Math.abs(d - B.r) > B.th + b.r) return;
+    const at = Math.atan2(dy, dx);
+    for (let k = 0; k < B.n; k++) {
+      const p = this.at(k), off = Math.atan2(Math.sin(at - p), Math.cos(at - p)), q = p + clamp(off, -B.half, B.half);
+      const px = this.x + Math.cos(q) * B.r, py = this.y + Math.sin(q) * B.r;
+      if (m.bounceCircle(b, px, py, B.th, 1) !== null) { this.hit[k] = 1; Sound.wall(Math.hypot(b.vx, b.vy)); return; }
+    }
+  }
+  glow() { const t = this.m.time; return this.state === 'warn' ? 0.45 + 0.4 * Math.sin(t * 13) : this.state === 'wind' ? 0.5 + 0.45 * Math.sin(t * 24) : Math.min(1, this.flash * 1.6); }
+  draw(ctx, solid) {
+    const { x, y } = this, B = BLOOM, g = this.glow();
+    if (g > 0.02) { ctx.strokeStyle = `rgba(255,206,226,${0.8 * g})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, B.reach + 6, 0, Math.PI * 2); ctx.stroke(); }
+    if (!solid) return;
+    ctx.strokeStyle = '#ff8fbe'; ctx.lineWidth = B.th * 2;
+    for (let k = 0; k < B.n && this.k >= B.solid; k++) { ctx.beginPath(); ctx.arc(x, y, B.r, this.at(k) - B.half, this.at(k) + B.half); ctx.stroke(); }
+    ctx.fillStyle = '#f0c050'; ctx.beginPath(); ctx.arc(x, y, B.core * Math.max(0.4, this.k), 0, Math.PI * 2); ctx.fill();
+  }
+  build3d(R) {
+    const g = new THREE.Group(), turn = new THREE.Group(), own = n => { const o = R.modelPiece('garden', n); if (o) R.rideSurface(o); return o; };
+    at3(g, this.x, this.y); g.add(turn); R.root.add(g);
+    if (!R.models.garden) return { g, turn, petals: [] };
+    const ring = own('HgBloomRing'), pistil = own('HgPistil'); turn.add(ring); g.add(pistil);
+    const petals = Array.from({ length: BLOOM.n }, (_, k) => {
+      const arm = new THREE.Group(), hinge = new THREE.Group(), o = own('HgBloom'), mats = [];
+      o.traverse(n => { if (n.isMesh && /^HgBloom/.test(n.material.name)) { n.material = n.material.clone(); n.material.emissive = new THREE.Color('#ff3f86'); n.material.emissiveIntensity = 0; mats.push(n.material); } });
+      hinge.position.z = BLOOM.r; hinge.add(o); arm.add(hinge); arm.rotation.y = Math.PI - k * Math.PI * 2 / BLOOM.n; turn.add(arm);
+      return { hinge, mats };
+    });
+    const halo = R.halo('#ff9ac8', 260); halo.position.y = 60; g.add(halo);
+    return { g, turn, petals, pistil, halo };
+  }
+  place3d(R, o) {
+    if (!o.pistil) return;
+    const t = this.m.time, k = this.k, up = this.state === 'open' ? k * k : k < 1 ? 1 - (1 - k) ** 2.2 * Math.cos(k * 5) : 1, gl = Math.max(0, this.glow());
+    o.turn.rotation.y = -this.a;
+    o.petals.forEach((p, j) => {
+      const quiver = this.state === 'warn' ? 0.05 + 0.045 * Math.sin(t * 26 + j * 1.9) : 0.012 * Math.sin(t * 1.3 + j * 1.3) + 0.012; // (breathing, even at rest)
+      p.hinge.rotation.x = -(quiver + up * 1.36 - this.hit[j] * 0.13 * Math.cos(this.hit[j] * 9));
+      for (const m of p.mats) m.emissiveIntensity = 0.5 * gl + 0.3 * this.hit[j];
+    });
+    o.pistil.position.y = -64 * (1 - Math.min(1, up)) - (up < 0.02 ? 6 : 0); o.pistil.visible = up > 0.02;
+    o.pistil.rotation.y = this.state === 'wind' ? t * 9 : 0.25 * Math.sin(t * 1.1);
+    o.pistil.scale.setScalar(100 * (1 + 0.16 * Math.min(1, this.flash * 3)));
+    o.halo.material.opacity = 0.7 * gl; o.halo.scale.setScalar(240 + 160 * gl);
+  }
+}
+
+// ---------- the Blossom Castle: the love string ----------
+// Now and then two bolts fall in love: a ring closes in on each (the warning), then a string of heart-shaped links ties them
+// together (a bolt with nobody near gets a sweetheart: a second bolt pops out beside it, and goes when the string does). Once it's taut it pulls them toward each other, so they swing round one another, and
+// waltz off across the arena toward one goal, then another. It snaps after a while, or when it's stretched too far or one of the two is caught, or goes in.
+// slack: how far apart they are before it pulls; snap: how far it stretches; pull: how hard (it steers, it never speeds
+// them up); waltz: how fast the couple as a whole moves toward somebody's goal, turn: seconds until they pick another; near / far: how far apart two bolts may be to fall in love; hearts: how many on the string.
+const LOVE = { first: [6, 9], every: [7, 10], warn: 1, life: [6, 8], slack: 95, snap: 330, pull: 1500, waltz: 135, turn: [1.8, 2.8], near: 40, far: 290, hearts: 5 };
+class SkyLove {
+  constructor(m) { Object.assign(this, { m, state: 'off', t: rand(...LOVE.first), a: null, b: null, max: 1, to: -1, turn: 0 }); }
+  can(b) { return this.m.balls.includes(b) && b.scoring === -1 && !b.held && !b.grab && !b.fake && !(b.heavy > 0) && !(b.inWell > 0) && !(b.frozenT > 0); }
+  // A lone bolt's sweetheart: a second bolt pops out beside it, only there for as long as the string is.
+  meet() {
+    const m = this.m, a = this.a, v = Math.hypot(a.vx, a.vy) || 1, s = pick([-1, 1]), nx = -a.vy / v * s, ny = a.vx / v * s, w = Math.atan2(a.vy, a.vx) + s * 0.5;
+    if (m.balls.length >= SKY_BURST_MAX || m.endTimer > 0) return false;
+    const b = m.spawnBall(clamp(a.x + nx * 26, ARENA.L + 40, ARENA.R - 40), clamp(a.y + ny * 26, ARENA.T + 40, ARENA.B - 40), Math.cos(w) * v, Math.sin(w) * v, a.owner, true);
+    b.sweet = true; b.temp = LOVE.life[1] + 1; // (a passing guest: it doesn't count toward the field's caps)
+    m.burst(b.x, b.y, '#ff6aa4', 16, 200);
+    this.b = b; return true;
+  }
+  gap() { return Math.hypot(this.a.x - this.b.x, this.a.y - this.b.y); }
+  off(burst) {
+    if (burst) for (const b of [this.a, this.b]) this.m.burst(b.x, b.y, '#ff6aa4', 12, 200);
+    if (burst) { this.m.burst((this.a.x + this.b.x) / 2, (this.a.y + this.b.y) / 2, '#ffd0e4', 16, 180); Sound.fx('swallow', 0.5); }
+    if (this.b && this.b.sweet && this.m.balls.includes(this.b) && this.b.scoring === -1) { this.b.sweet = false; this.b.temp = 0.01; } // (a sweetheart goes with the string)
+    this.state = 'off'; this.a = this.b = null; this.t = burst ? rand(...LOVE.every) : 1; // (came to nothing: try again soon)
+  }
+  update(dt) {
+    const m = this.m, L = LOVE;
+    this.t -= dt;
+    if (this.state === 'off') {
+      if (this.t > 0 || m.endTimer > 0) return;
+      const free = m.balls.filter(b => this.can(b)), pairs = [];
+      free.forEach((a, i) => free.slice(i + 1).forEach(b => { const d = Math.hypot(a.x - b.x, a.y - b.y); if (d > L.near && d < L.far) pairs.push([a, b]); }));
+      if (!pairs.length && !free.length) { this.t = 0.4; return; }
+      [this.a, this.b] = pairs.length ? pick(pairs) : [pick(free), null]; // (nobody near: it gets a sweetheart of its own, see meet)
+      this.state = 'warn'; this.t = L.warn;
+      m.tip('love', this.a.x, this.a.y, 10, 'BOLTS IN LOVE', 'A string of hearts ties two bolts together: they waltz from goal to goal until it snaps.', '#ff6aa4');
+      Sound.fx('charge', 0.5);
+      return;
+    }
+    if (!this.can(this.a) || (this.b && (!this.can(this.b) || this.gap() > L.snap))) { this.off(this.state === 'tied'); return; }
+    if (this.state === 'warn') { if (this.t <= 0) { if (!this.b && !this.meet()) { this.off(false); return; } this.state = 'tied'; this.t = this.max = rand(...L.life); Sound.power(0.6); } }
+    else if (this.t <= 0) this.off(true);
+    else this.waltz(dt);
+  }
+  // Swinging round each other they'd stay on one spot, so the couple as a whole dances off toward a goal, then toward another.
+  waltz(dt) {
+    const m = this.m, alive = m.alivePlayers(), x = (this.a.x + this.b.x) / 2, y = (this.a.y + this.b.y) / 2;
+    if ((this.turn -= dt) <= 0 || !alive.some(p => p.i === this.to)) { const list = alive.filter(p => p.i !== this.to); if (!list.length) return; this.to = pick(list).i; this.turn = rand(...LOVE.turn); }
+    const [tx, ty] = toWorld(this.to, ARENA.S / 2, 40), d = Math.hypot(tx - x, ty - y) || 1, s = LOVE.waltz * Math.min(1, (this.max - this.t) / 0.5, d / 60) * dt;
+    for (const b of [this.a, this.b]) { b.x += (tx - x) / d * s; b.y += (ty - y) / d * s; }
+  }
+  floor(b, dt) {
+    if (this.state !== 'tied' || (b !== this.a && b !== this.b)) return false;
+    const o = b === this.a ? this.b : this.a, dx = o.x - b.x, dy = o.y - b.y, d = Math.hypot(dx, dy);
+    if (d <= LOVE.slack) return false;
+    const f = LOVE.pull * Math.min(1, (d - LOVE.slack) / 90) * dt / d;
+    const away = -(b.vx * dx + b.vy * dy) / d; // (a string holds: the tauter, the less of its way out is left, so it swings round instead)
+    if (away > 0) { const k = away * Math.min(1, (d - LOVE.slack) / 90) / d; b.vx += dx * k; b.vy += dy * k; }
+    b.vx += dx * f; b.vy += dy * f; b.curve = null;
+    return true;
+  }
+  draw(ctx, solid) { // (flat on the floor: a ring round each of the two)
+    if (this.state === 'off' || !this.a) return;
+    const t = this.m.time, w = this.state === 'warn' ? 1 - this.t / LOVE.warn : 1, dying = this.state === 'tied' && this.t < 1.2 ? 0.55 + 0.45 * Math.sin(t * 22) : 1;
+    for (const b of [this.a, this.b]) {
+      if (!b) continue;
+      ctx.strokeStyle = `rgba(255,74,140,${(0.35 + 0.55 * w) * dying})`; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 8 + 34 * (1 - w) + 1.5 * Math.sin(t * 8), 0, Math.PI * 2); ctx.stroke();
+    }
+    if (!solid || this.state !== 'tied') return;
+    ctx.beginPath(); ctx.moveTo(this.a.x, this.a.y); ctx.lineTo(this.b.x, this.b.y); ctx.stroke();
+  }
+  build3d(R) {
+    const src = R.models.garden && R.modelPiece('garden', 'HgLoveHeart'), n = LOVE.hearts, list = [];
+    if (!src) return { list };
+    src.updateMatrixWorld(true);
+    src.traverse(q => {
+      if (!q.isMesh) return;
+      const im = new THREE.InstancedMesh(q.geometry, new THREE.MeshStandardMaterial({ color: '#f0104c', roughness: 0.3, emissive: '#e00040', emissiveIntensity: 0.35 }), n);
+      im.frustumCulled = false; im.castShadow = true; im.visible = false; R.root.add(im); list.push({ im, rel: q.matrixWorld.clone() });
+    });
+    return { list, o: new THREE.Object3D(), M: new THREE.Matrix4() };
+  }
+  place3d(R, p) {
+    const on = this.state === 'tied' && this.a && this.b, n = LOVE.hearts, t = this.m.time;
+    for (const { im } of p.list) im.visible = !!on;
+    if (!on || !p.o) return;
+    const { a, b } = this, grow = Math.min(1, (this.max - this.t) / 0.35), d = this.gap(), taut = clamp((d - LOVE.slack) / 90, 0, 1), px = -(b.y - a.y) / (d || 1), py = (b.x - a.x) / (d || 1);
+    const flick = this.t < 1.2 ? 0.82 + 0.18 * Math.sin(t * 22) : 1, size = Math.min(1, d / (n * 24)); // (closer together: smaller, so they never pile up)
+    for (let k = 0; k < n; k++) {
+      const f = (k + 1) / (n + 1), wave = (1 - taut * 0.8) * 10 * Math.sin(f * Math.PI) * Math.sin(t * 5 + f * 6);
+      p.o.position.set(a.x + (b.x - a.x) * f + px * wave - ARENA.CX, 24 + 7 * Math.sin(f * Math.PI) + 2 * Math.sin(t * 6 + k), a.y + (b.y - a.y) * f + py * wave - ARENA.CY);
+      p.o.rotation.set(-0.75, (this.m.view || 0) * Math.PI / 2, 0.18 * Math.sin(t * 4 + k * 1.3), 'YXZ'); // (leaning back, so they read as hearts from the camera)
+      p.o.scale.setScalar((0.8 + 0.2 * Math.sin(t * 7 - k * 0.7)) * grow * flick * (0.4 + 0.6 * size) * (k % 2 ? 1.45 : 2));
+      p.o.updateMatrix();
+      for (const { im, rel } of p.list) { im.setMatrixAt(k, p.M.multiplyMatrices(p.o.matrix, rel)); im.instanceMatrix.needsUpdate = true; }
+    }
+  }
+}
+
+const SKY = { bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };

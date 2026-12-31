@@ -2262,7 +2262,7 @@ class Match {
       ...this.pillars.map(p => [p.x, p.y, CFG.pillar + 60]),
       ...this.bumpers.map(b => [b.x, b.y, b.r + 60]),
       ...this.lava.filter(l => l.state !== 'gone').map(l => [l.x, l.y, (l.r || l.r0) + 60]),
-      ...this.sky.filter(h => h.x != null && h.y != null).map(h => [h.x, h.y, 110]),
+      ...this.sky.filter(h => h.x != null && h.y != null).map(h => [h.x, h.y, h.clear || 110]),
       ...this.powerups.map(p => [p.x, p.y, 160]),
       ...(this.centerTaken() || this.vault ? [[CX, CY, 90]] : []),
     ];

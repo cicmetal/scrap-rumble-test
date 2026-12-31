@@ -2783,6 +2783,7 @@ const Render3D = {
         mo.sign.position.set(Math.cos(a) * 20, 150, Math.sin(a) * 20);
         g.add(mo.sign);
       }
+      if (home && home.bud) this.addBud(mo, mouth, home); // (a flower bud round the chute)
       this.mouths.push(mo);
       yield;
     }
@@ -7608,6 +7609,7 @@ const Render3D = {
       mo.ringMat.emissiveIntensity = pl.flash > 0 ? 1.4 : lit ? 0.8 + Math.sin(t * 8) * 0.3 : 0.15;
       mo.ring.scale.setScalar(1 + pl.flash * 0.5);
       if (mo.halo) mo.halo.material.opacity = lit ? 0.9 : 0.25;
+      if (mo.bud) this.placeBud(mo, lit, t);
       if (mo.sign) this.paintSign(mo, pl);
     }
 
