@@ -1592,6 +1592,7 @@ class Match {
       if (!p.alive || p.magnet <= 0) this.dropHeld(p);
       return false;
     }
+    if (b.grab && b.grab.ride) return false; // aboard something of the arena's (the toy train: SkyTrain moves it)
     if (b.grab) { this.boss.ride(b); return false; } // stuck to a pulling boss
     if (b.inWell > 0) return false; // swallowed by the Gravity Well (it spits it back out, see SkyWell)
     if (b.frozenT > 0) { // Tick's Rewind: it hangs a moment, then flies back at the goal of whoever hit it
@@ -2263,6 +2264,7 @@ class Match {
       ...this.bumpers.map(b => [b.x, b.y, b.r + 60]),
       ...this.lava.filter(l => l.state !== 'gone').map(l => [l.x, l.y, (l.r || l.r0) + 60]),
       ...this.sky.filter(h => h.x != null && h.y != null).map(h => [h.x, h.y, h.clear || 110]),
+      ...this.sky.flatMap(h => h.blocks ? h.blocks() : []),
       ...this.powerups.map(p => [p.x, p.y, 160]),
       ...(this.centerTaken() || this.vault ? [[CX, CY, 90]] : []),
     ];

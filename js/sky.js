@@ -1331,4 +1331,178 @@ class SkyLove {
   }
 }
 
-const SKY = { bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
+// ---------- the Giant Toy Box: the toy train ----------
+// The corner drums are its tunnels. Now and then the crossing lights over two of them flash and a track lays itself over
+// the floor from one to the other, piece by piece (the warning: that's where it will come). Then the train whistles and drives across. Bolts bounce off
+// it and are shoved along, but the two open wagons behind the engine take one aboard: a moment later it's fired out of the engine's chimney in a
+// high arc (a ring shows where it lands) and rolls on at somebody's goal.
+// It brings a bolt of its own too, when there's room on the field. Behind the train the track folds up again.
+// Every third one is the EXPRESS: longer and much faster. It never comes near a sled.
+// s: its size (of the big train outside); gap: from one wagon to the next; hw / hl: half a car's width and length; lay: seconds the track
+// takes; ride: how long a bolt stays aboard; fly: how long it's in the air; shot: how far off it comes down; out: how far into a drum it's still drawn.
+const TRAIN = { s: 0.46, first: [4, 6], every: [4, 6.5], lay: 1.9, speed: 150, fast: 255, big: 3, cars: [4, 6], gap: 60, hw: 16, hl: [33, 25], ride: 1.1, fly: 0.75, shot: 175, out: 70, launch: 0.72 };
+// The way from drum a to drum b (straight out of the tunnel and straight in; sw: which side of the middle it swings round on its way right across): [x, y, direction, length so far] every few units.
+const trainPaths = {};
+function trainPath(a, b, sw) {
+  const key = a * 100 + b * 10 + sw; if (trainPaths[key]) return trainPaths[key];
+  const D = [[-1, -1], [1, -1], [-1, 1], [1, 1]], h = ARENA.S / 2 - CFG.pillar * Math.SQRT1_2, far = D[a][0] !== D[b][0] && D[a][1] !== D[b][1];
+  const P = D[a].map(v => v * h), Q = D[b].map(v => v * h), k = far ? 190 : 165, w = far ? (sw ? 1 : -1) * 125 * Math.SQRT1_2 : 0;
+  const c1 = [P[0] - D[a][0] * k, P[1] - D[a][1] * k], c2 = [Q[0] - D[b][0] * k, Q[1] - D[b][1] * k], out = [];
+  let len = 0;
+  for (let i = 0; i <= 160; i++) {
+    const t = i / 160, u = 1 - t, f = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t], o = w * Math.sin(Math.PI * t) ** 2, x = ARENA.CX + o * D[a][1] + f[0] * P[0] + f[1] * c1[0] + f[2] * c2[0] + f[3] * Q[0], y = ARENA.CY - o * D[a][0] + f[0] * P[1] + f[1] * c1[1] + f[2] * c2[1] + f[3] * Q[1];
+    if (i) { const p = out[i - 1]; len += Math.hypot(x - p[0], y - p[1]); p[2] = Math.atan2(y - p[1], x - p[0]); }
+    out.push([x, y, 0, len]);
+  }
+  out[160][2] = out[159][2]; out.len = len;
+  return trainPaths[key] = out;
+}
+class SkyTrain {
+  constructor(m) { Object.assign(this, { m, state: 'idle', t: rand(...TRAIN.first), n: 0, a: 0, b: 3, sw: 0, d: 0, laid: 0, gone: 0, load: null, hit: 0 }); this.route(); }
+  intro() { const [x, y] = this.at(this.path.len / 2); this.m.tip('train', x, y, 10, 'THE TOY TRAIN', 'It drives across on its track. Bolts in its open wagons are fired out of the chimney!', '#ffc83c', this.m.countdown + 3.5); }
+  get path() { return trainPath(this.a, this.b, this.sw); }
+  get express() { return this.n % TRAIN.big === TRAIN.big - 1; }
+  get cars() { return TRAIN.cars[this.express ? 1 : 0]; }
+  at(d) { // where the track is, d along it (straight on past its ends, into the drums)
+    const P = this.path, q = clamp(d, 0, P.len); let i = 0, j = 160;
+    while (j - i > 1) { const k = (i + j) >> 1; if (P[k][3] > q) j = k; else i = k; }
+    const A = P[i], B = P[j], f = clamp((q - A[3]) / (B[3] - A[3] || 1), 0, 1), e = d - q, da = Math.atan2(Math.sin(B[2] - A[2]), Math.cos(B[2] - A[2])), r = A[2] + da * f;
+    return [A[0] + (B[0] - A[0]) * f + Math.cos(r) * e, A[1] + (B[1] - A[1]) * f + Math.sin(r) * e, r];
+  }
+  route() { // between two other drums than last time, clear of the power-ups lying about
+    const { a: A, b: B } = this, all = [];
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) if (a !== b && !(a === A && b === B) && !(a === B && b === A)) all.push([a, b]);
+    for (const [a, b] of shuffle(all)) { this.a = a; this.b = b; this.sw = Math.floor(rand(0, 2)); if (this.clear()) return true; }
+    return false;
+  }
+  clear() { const P = this.path; return this.m.powerups ? this.m.powerups.every(o => P.every(p => Math.hypot(p[0] - o.x, p[1] - o.y) > 52)) : true; }
+  blocks() { const P = this.path, r = []; for (let i = 0; i <= 160; i += 12) r.push([P[i][0], P[i][1], 74]); return r; } // (no power-up turns up on the line: see Match.powerupSpot)
+  car(k) { return this.d - k * TRAIN.gap - (k ? 6 : 0); } // (how far along car k is; 0: the engine, 1 and 2: the open wagons)
+  shown(k) { const c = this.car(k); return c > -TRAIN.out && c < this.path.len + TRAIN.out; }
+  update(dt) {
+    const m = this.m, T = TRAIN, len = this.path.len;
+    this.hit = Math.max(0, this.hit - dt * 4);
+    this.carry(dt);
+    if (this.state === 'idle') {
+      if ((this.t -= dt) > 0 || m.endTimer > 0) return;
+      if (!this.clear() && !this.route()) { this.t = 1; return; }
+      this.state = 'lay'; this.t = T.lay; this.laid = 0; this.gone = 0;
+      m.notice(this.express ? 'THE EXPRESS IS COMING!' : 'TRAIN COMING!', '#ffc83c');
+      Sound.count();
+    } else if (this.state === 'lay') {
+      this.t -= dt; this.laid = Math.min(len, len * (1 - this.t / T.lay) * 1.12);
+      if (this.t <= 0) { this.state = 'run'; this.d = -40; this.laid = len; this.cargo(); Sound.tone(740, 0.5, 'triangle', 0.05, 20); Sound.tone(988, 0.5, 'triangle', 0.04, 20); }
+    } else {
+      const v = this.express ? T.fast : T.speed;
+      this.d += v * dt;
+      this.gone = Math.max(this.gone, this.car(this.cars - 1) - 40); // (the track folds up behind it)
+      for (const b of m.balls) if (this.free(b)) this.push(b); // (one it drives into)
+      if (this.gone >= len) { this.state = 'idle'; this.t = rand(...T.every); this.n++; this.route(); }
+    }
+  }
+  free(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0); }
+  open() { return this.state === 'run' && !this.load && this.car(1) > 20 && this.car(0) < this.path.len - 130; } // (room aboard, and time left to fire it; one bolt at a time)
+  // A car is a box turned along the track. Bolts bounce off its sides, and are shoved along by one moving into them.
+  push(b) {
+    const T = TRAIN, v = this.express ? T.fast : T.speed;
+    for (let k = 0; k < this.cars; k++) {
+      if (!this.shown(k)) continue;
+      const [x, y, r] = this.at(this.car(k)), c = Math.cos(r), s = Math.sin(r), dx = b.x - x, dy = b.y - y, hl = T.hl[k ? 1 : 0], hw = T.hw;
+      if (dx * dx + dy * dy > (hl + hw + b.r) ** 2) continue;
+      const u = dx * c + dy * s, w = dy * c - dx * s, cu = clamp(u, -hl, hl), cw = clamp(w, -hw, hw);
+      let nu = u - cu, nw = w - cw, d = Math.hypot(nu, nw);
+      if (d >= b.r) continue;
+      if ((k === 1 || k === 2) && !b.fake && !(b.heavy > 0) && !b.carry && this.open()) { this.board(b, k); return true; }
+      if (d < 0.01) { if (hl - Math.abs(u) < hw - Math.abs(w)) { nu = Math.sign(u) || 1; nw = 0; } else { nu = 0; nw = Math.sign(w) || 1; } d = 1; }
+      nu /= d; nw /= d;
+      const nx = nu * c - nw * s, ny = nu * s + nw * c, bu = cu + nu * (b.r + 0.5), bw = cw + nw * (b.r + 0.5);
+      b.x = x + bu * c - bw * s; b.y = y + bu * s + bw * c;
+      const vn = (b.vx - c * v) * nx + (b.vy - s * v) * ny; // (as the car sees it: it's moving)
+      if (vn < 0) {
+        b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.curve = null;
+        const sp = Math.hypot(b.vx, b.vy), cap = this.m.speedCap(); if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
+        this.hit = 1; Sound.wall(sp);
+      }
+      return true;
+    }
+    return false;
+  }
+  collide(b) { if (this.state === 'run' && this.free(b)) this.push(b); }
+  cargo() { // it brings a bolt along, fired on the way across (none if the field's full)
+    const [x, y, r] = this.at(this.car(1)), b = skyBolt(this.m, x, y, r, 99); if (!b) return;
+    Object.assign(b, { grab: { ride: 1, h: 17 }, vx: 0, vy: 0 });
+    this.load = { b, k: 1, st: 'ride', t: 0.2, x, y, tx: 0, ty: 0, gx: 0, gy: 0, from: this.path.len * rand(0.38, 0.55) };
+  }
+  board(b, k) {
+    Object.assign(b, { grab: { ride: 1, h: 0 }, vx: 0, vy: 0, owner: -1, fire: false, curve: null, spin: 0, charged: false, glitch: 0, trail: [] });
+    this.load = { b, k, st: 'ride', t: 0, x: b.x, y: b.y, tx: 0, ty: 0, gx: 0, gy: 0 };
+    this.m.burst(b.x, b.y, '#ffc83c', 14, 180); Sound.fx('land', 0.5);
+  }
+  carry(dt) { // the bolt aboard: into the wagon, then out of the chimney
+    const L = this.load, m = this.m, T = TRAIN; if (!L) return;
+    const b = L.b; if (!m.balls.includes(b) || !b.grab) { this.load = null; return; }
+    L.t += dt;
+    if (L.st === 'ride') {
+      const [x, y] = this.at(this.car(L.k)), f = Math.min(1, L.t / 0.18);
+      b.x = L.x + (x - L.x) * f; b.y = L.y + (y - L.y) * f; b.grab.h = 17 * f + (L.from ? 0 : 34 * Math.sin(Math.PI * f)); b.rot += dt * 3;
+      if ((L.from ? this.car(0) < L.from : L.t < T.ride) && this.car(0) < this.path.len - 40) return; // (at the latest just before the engine's in the tunnel)
+      const alive = m.alivePlayers(), p = alive.length ? pick(alive) : null, [cx, cy] = this.chimney();
+      [L.gx, L.gy] = p ? toWorld(p.i, rand(CFG.corner + 70, ARENA.S - CFG.corner - 70), 0) : [ARENA.CX, ARENA.CY];
+      const a = Math.atan2(L.gy - cy, L.gx - cx), S = ARENA.S / 2 - 150; // (it comes down on the way to that goal, well out in the open)
+      L.tx = clamp(cx + Math.cos(a) * T.shot, ARENA.CX - S, ARENA.CX + S); L.ty = clamp(cy + Math.sin(a) * T.shot, ARENA.CY - S, ARENA.CY + S);
+      Object.assign(L, { st: 'fly', t: 0, x: cx, y: cy }); this.hit = 1;
+      m.burst(cx, cy, '#ffffff', 16, 200); Sound.fx('cannon', 0.7);
+      return;
+    }
+    const f = Math.min(1, L.t / T.fly);
+    b.x = L.x + (L.tx - L.x) * f; b.y = L.y + (L.ty - L.y) * f; b.grab.h = 52 * (1 - f) + 320 * f * (1 - f); b.rot += dt * 8;
+    if (f < 1) return;
+    const a = Math.atan2(L.gy - b.y, L.gx - b.x), sp = Math.min(m.speedCap() * T.launch, CFG.ballSpeed * PACE.launch[m.difficulty] * (1 + m.time / CFG.spawnRamp));
+    b.grab = null; b.vx = Math.cos(a) * sp; b.vy = Math.sin(a) * sp; this.load = null;
+    m.burst(b.x, b.y, '#ffe9a8', 12, 170); Sound.launch();
+  }
+  chimney() { const [x, y, r] = this.at(this.car(0)); return [x + Math.cos(r) * 23, y + Math.sin(r) * 23]; }
+  draw(ctx, solid) {
+    const L = this.load, t = this.m.time;
+    if (L && L.st === 'fly') { // where it comes down
+      const f = L.t / TRAIN.fly; ctx.strokeStyle = `rgba(255,214,90,${0.5 + 0.5 * f})`; ctx.lineWidth = 5; ctx.setLineDash([12, 9]); ctx.lineDashOffset = -t * 50;
+      ctx.beginPath(); ctx.arc(L.tx, L.ty, 15 + 26 * (1 - f), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (!solid || this.state === 'idle') return;
+    ctx.fillStyle = '#e2343f';
+    if (this.state === 'run') for (let k = 0; k < this.cars; k++) if (this.shown(k)) { const [x, y, r] = this.at(this.car(k)); ctx.save(); ctx.translate(x, y); ctx.rotate(r); ctx.fillRect(-TRAIN.hl[1], -TRAIN.hw, TRAIN.hl[1] * 2, TRAIN.hw * 2); ctx.restore(); }
+  }
+  build3d(R) {
+    const T = TRAIN, own = n => { const o = R.modelPiece('toybox', n); o.scale.multiplyScalar(T.s); return R.rideSurface(o); };
+    if (!R.models.toybox) return null;
+    const cars = ['TbEngine', 'TbOpen', 'TbOpen', 'TbCar', 'TbCar', 'TbCar'].map(n => { const g = new THREE.Group(); g.add(own(n)); g.visible = false; R.root.add(g); return g; });
+    // the track: one draw for all its pieces
+    const N = 26, src = R.modelPiece('toybox', 'TbTrack'), track = []; src.scale.multiplyScalar(T.s); src.updateMatrixWorld(true);
+    src.traverse(q => { if (!q.isMesh) return; const im = new THREE.InstancedMesh(q.geometry, mat3(/Steel/.test(q.material.name) ? '#8a93a8' : '#8a5230', { roughness: 0.6, metalness: 0 }), N); im.frustumCulled = false; im.receiveShadow = true; im.visible = false; R.root.add(im); track.push({ im, rel: q.matrixWorld.clone() }); });
+    const puffs = Array.from({ length: 9 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: R.puffTexture(), color: '#ffffff', transparent: true, opacity: 0, depthWrite: false })); s.visible = false; R.root.add(s); return { s, t: -9, x: 0, z: 0 }; });
+    return { cars, track, N, puffs, pn: 0, pt: 0, o: new THREE.Object3D(), M: new THREE.Matrix4() };
+  }
+  place3d(R, p) {
+    if (!p) return;
+    const T = TRAIN, t = this.m.time, on = this.state !== 'idle', len = this.path.len, run = this.state === 'run';
+    p.cars.forEach((g, k) => {
+      g.visible = run && k < this.cars && this.shown(k); if (!g.visible) return;
+      const [x, y, r] = this.at(this.car(k)); at3(g, x, y, 3.5 + 0.7 * Math.abs(Math.sin(this.d * 0.12 + k)));
+      g.rotation.y = Math.PI / 2 - r; g.rotation.z = 0.02 * Math.sin(this.d * 0.09 + k * 1.7);
+      const sq = k === 0 ? 0.14 * this.hit * Math.sin(this.hit * 9) : 0; g.scale.set(1 + sq, 1 - sq, 1 + sq);
+    });
+    const step = len / p.N;
+    for (const { im } of p.track) im.visible = on;
+    if (on) for (let k = 0; k < p.N; k++) {
+      const c = (k + 0.5) * step, [x, y, r] = this.at(c), f = clamp((this.laid - c) / 45, 0, 1), g = clamp((this.gone - c) / 40, 0, 1), s = f < 1 ? f * (1 + 0.9 * (1 - f)) : 1 - g * g;
+      p.o.position.set(x - ARENA.CX, 0.3 + 26 * Math.sin(Math.PI * f) * (1 - f), y - ARENA.CY); p.o.rotation.set((1 - f) * 0.9, Math.PI / 2 - r, 0, 'YXZ'); p.o.scale.set(Math.max(0.001, s), Math.max(0.001, s), Math.max(0.001, s) * step / (100 * T.s)); p.o.updateMatrix();
+      for (const { im, rel } of p.track) { im.setMatrixAt(k, p.M.multiplyMatrices(p.o.matrix, rel)); im.instanceMatrix.needsUpdate = true; }
+    }
+    if (run && this.shown(0) && this.car(0) > 0 && this.car(0) < len && t > p.pt) { p.pt = t + (this.express ? 0.09 : 0.17); const q = p.puffs[p.pn++ % 9], [x, y] = this.chimney(); Object.assign(q, { t, x: x - ARENA.CX, z: y - ARENA.CY }); }
+    for (const q of p.puffs) { const f = (t - q.t) / 0.9; q.s.visible = f >= 0 && f < 1; if (q.s.visible) { q.s.position.set(q.x, 64 + 46 * f, q.z); q.s.scale.setScalar(12 + 30 * f); q.s.material.opacity = 0.7 * (1 - f); } }
+    // the crossing lights over the two tunnels in use
+    for (const mo of R.mouths) if (mo.lights) { const k = this.m.pillars.indexOf(mo.pl), use = on && (k === this.a || k === this.b), a = Math.sin(t * 11) > 0; mo.lights.forEach((l, j) => { const lit = use && (j === 0) === a; l.lamp.color.set(lit ? '#ffe27a' : '#4a3410'); l.halo.material.opacity = lit ? 1 : 0; }); }
+  }
+}
+
+const SKY = { train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };

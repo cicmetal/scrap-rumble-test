@@ -2783,6 +2783,7 @@ const Render3D = {
         mo.sign.position.set(Math.cos(a) * 20, 150, Math.sin(a) * 20);
         g.add(mo.sign);
       }
+      if (home && home.portal) this.addPortal(mo, mouth, home); // (a tunnel the toy train comes out of)
       if (home && home.bud) this.addBud(mo, mouth, home); // (a flower bud round the chute)
       this.mouths.push(mo);
       yield;
@@ -7647,10 +7648,10 @@ const Render3D = {
       // a caught bolt stays on the floor against the sled, in a magnetic glow (on the wall nearest the camera its outline
       // shows through the sled)
       o.g.position.set(b.x - CX, b.r + 1 + (b.grab && b.grab.hand ? 30 + b.grab.hand.h * 150 // (in the King's fist)
-        : b.grab && m.boss && m.boss.sled ? (m.boss.def.giant ? m.boss.def.giant.hold : 20) : 0), b.y - CY); // (in Rustbeard's hold: up on his deck)
+        : b.grab && m.boss && m.boss.sled ? (m.boss.def.giant ? m.boss.def.giant.hold : 20) : b.grab && b.grab.ride ? b.grab.h : 0), b.y - CY); // (in Rustbeard's hold: up on his deck)
       if (b.grab && m.boss && m.boss.sled) this.holdSpot(o.g, b); // (on Rustbeard's rail)
       o.mag.visible = !!b.held;
-      o.ghost.visible = b.held ? m.players[b.held.p].i === (m.view || 0) : !this.neon && m.pillars.some(pl => Math.hypot(b.x - pl.x, b.y - pl.y) < CFG.pillar + 60);
+      o.ghost.visible = b.held ? m.players[b.held.p].i === (m.view || 0) : !this.neon && !(b.grab && b.grab.ride) && m.pillars.some(pl => Math.hypot(b.x - pl.x, b.y - pl.y) < CFG.pillar + 60);
       o.ghost.material.opacity = b.held ? 0.35 : 0.75;
       if (b.vx || b.vy) o.ball.rotation.y = Math.atan2(b.vx, b.vy);
       o.ball.rotation.x = o.roll;

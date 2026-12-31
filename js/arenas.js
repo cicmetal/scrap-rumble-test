@@ -14,7 +14,7 @@ Object.assign(Render3D, {
     garden: { model: 'garden', surfaces: ['leafy_grass', 'rock_face_03', 'snow_02', 'metal_plate_02', 'wood_planks', 'bark_brown_02', 'forest_leaves_02'], pillar: 'HgPillar', bud: ['HgBud', 'HgCalyx'], make: 'Garden', tile: 260, base: ['snow_02', '#e8d8dc', 0.9, 0], wall: ['snow_02', '#fff4f2', 0.85, 0], core: ['HgWall', 'HgGold'] },
     mirror: { model: 'mirrors', surfaces: ['rock_face_03', 'snow_02', 'metal_plate_02', 'leafy_grass'], pillar: 'MhPillar', make: 'Mirrors', tile: 260, strip: true, base: ['snow_02', '#3c4054', 0.4, 0.1], wall: ['snow_02', '#c8d0e6', 0.4, 0.05], core: ['MhSilver', 'MhMarble'] },
     scrap: { model: 'magyard', surfaces: ['coast_sand_01', 'rock_face_03', 'rusty_metal_02', 'metal_plate_02', 'rusty_corrugated_iron', 'snow_02'], pillar: 'MgPillar', bumper: 'MgBuoy', make: 'Magyard', tile: 200, base: ['rusty_metal_02', '#a8a0ac', 0.6, 0.15], wall: ['@hull', '#d8454a', 0.5, 0], core: ['MgSteel', 'MgCopper'] },
-    toybox: { model: 'toybox', surfaces: ['wood_planks', 'coast_sand_01', 'metal_plate_02', 'weathered_planks'], pillar: 'TbPillar', bumper: 'TbBuoy', make: 'Toybox', tile: 160, base: ['wood_planks', '#e8b070', 0.75, 0], wall: ['@soft', '#ffc83c', 0.5, 0], core: ['TbRed', 'TbGold'] },
+    toybox: { model: 'toybox', surfaces: ['wood_planks', 'coast_sand_01', 'metal_plate_02', 'weathered_planks'], pillar: 'TbPillar', portal: 'TbPortal', make: 'Toybox', tile: 160, base: ['wood_planks', '#e8b070', 0.75, 0], wall: ['@soft', '#ffc83c', 0.5, 0], core: ['TbRed', 'TbGold'] },
   },
   // The home a match is played in, once its model's in; null for every other arena.
   homeOf(m) { const H = m && m.stage && this.HOMES[m.stage.theme]; return H && (m.stage.home || H.boss) && this.models[H.model] ? H : null; },
@@ -482,6 +482,11 @@ Object.assign(Render3D, {
     C.ball = [[-1350, 60, -900, 1.4], [1400, 140, -950, 1.6], [-1200, -120, 200, 1.0], [1230, -60, 120, 1.1], [-350, 330, -2100, 2.2]].map(([x, y, z, s], k) => { const o = own('TbBalloon', x, y, z, s, k); return { o, y, k }; });
     for (const [x, y, z, w, q, s] of [[-1620, -260, -1350, 330, 'TbDuck', 1.9], [1650, -180, -1500, 360, 'TbRings', 1.9]]) { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = x * 0.001; group.add(g); const b = new THREE.Mesh(new THREE.BoxGeometry(w, w * 0.55, w), [sm, sm, lid, sm, sm, sm]); b.position.y = -w * 0.275; g.add(b); own(q, 0, 0, 0, s, 0, g); C.islets.push({ g, y, k: x }); }
   },
+  // A tunnel of building blocks round a drum's chute: bolts are shot out of it, and the toy train drives through it (SkyTrain works its lights).
+  addPortal(mo, mouth, home) {
+    const o = this.rideSurface(this.modelPiece(home.model, home.portal)); o.position.set(0, -22, -5); mouth.add(o); mo.ring.visible = false; mouth.children[0].visible = false;
+    mo.lights = [-1, 1].map(s => { const lamp = new THREE.MeshBasicMaterial({ color: '#4a3410' }), l = new THREE.Mesh(new THREE.SphereGeometry(6, 14, 10), lamp), halo = this.halo('#ffc030', 84); l.position.set(s * 12, 68, 2); halo.position.set(s * 12, 68, 10); halo.material.opacity = 0; mouth.add(l, halo); return { lamp, halo }; });
+  },
   updateToybox(m, C) {
     const { t, dt, h, u } = this.homeHeat(m, C, 2.4, 9, 1.3); if (!C.train) return;
     // the train, its puffs of steam
@@ -491,7 +496,7 @@ Object.assign(Render3D, {
     const out = u >= 0 && u < 2.6, want = out ? 1.55 : 0.1 + 0.05 * Math.sin(t * 1.4); for (let r = dt; r > 1e-5; r -= 0.012) { const s = Math.min(0.012, r); C.uv = (C.uv + (want - C.up) * (out ? 95 : 26) * s) * Math.max(0, 1 - (out ? 4.2 : 7) * s); C.up = Math.max(0.05, C.up + C.uv * s); }
     C.spring.scale.y = 100 * C.js * C.up; const sw = (out ? 0.16 : 0.04) * Math.sin(t * (out ? 7 : 1.1)); C.head.position.set(sw * 60 * C.up, C.jy + (C.up * 100 + 8) * C.js, -835); C.head.rotation.set(0.06 * Math.sin(t * 2.3), 0.25 * Math.sin(t * 0.8), -sw); C.spring.rotation.z = -sw * 0.5; C.cr += dt * (0.7 + 9 * h); C.crank.rotation.x = C.cr;
     for (const c of C.conf) { const f = (u - c.ph) / 2.3; c.s.visible = f > 0 && f < 1; if (!c.s.visible) continue; const e = 1 - Math.pow(1 - f, 3); c.s.position.set(Math.cos(c.a) * c.r * e + 14 * Math.sin(t * c.w), C.jy + 160 + c.h * e - 640 * f * f, -835 + 90 + Math.sin(c.a) * c.r * 0.6 * e); c.s.scale.set(c.k, c.k * (0.35 + 0.65 * Math.abs(Math.sin(t * c.w + c.a))), 1); c.s.material.rotation = c.a + t * c.w * 0.4; c.s.material.opacity = Math.min(1, (1 - f) * 4); }
-    for (const p of C.tops) { p.r += dt * (7 + 13 * h); const a = t * 0.7 + p.k * 2; p.o.position.x = p.x + 26 * Math.cos(a); p.o.position.z = p.z + 26 * Math.sin(a); p.o.rotation.set(0.12 * Math.sin(a * 2.3), p.r, 0.12 * Math.cos(a * 2.3), 'XZY'); } (this.buoys || []).forEach((b, k) => { b.body.rotation.set(0.07 * Math.sin(t * 3 + k * 2), t * 9 + k, 0.07 * Math.cos(t * 3 + k * 2), 'XZY'); });
+    for (const p of C.tops) { p.r += dt * (7 + 13 * h); const a = t * 0.7 + p.k * 2; p.o.position.x = p.x + 26 * Math.cos(a); p.o.position.z = p.z + 26 * Math.sin(a); p.o.rotation.set(0.12 * Math.sin(a * 2.3), p.r, 0.12 * Math.cos(a * 2.3), 'XZY'); }
     for (const b of C.ball) { b.o.position.y = b.y + 22 * Math.sin(t * 0.6 + b.k * 1.9); b.o.rotation.z = 0.05 * Math.sin(t * 0.5 + b.k); } C.lamps.forEach((l, k) => { l.material.opacity = 0.35 + 0.05 * Math.sin(t * 2 + k) + 0.4 * h; });
   },
 });

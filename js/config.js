@@ -441,6 +441,7 @@ const NEON_STAGE = { name: 'Neon Grid', short: 'Neon', theme: 'neon', lives: 10,
 //     'frost' (the frozen lake: the middle breaks open and swallows bolts, a cold wind blows them and refreezes it),
 //     'eruption' (a corner pillar erupts, shooting out 5 bolts), 'well' (a black hole),
 //     'gates' (paired warp gates), 'pyramid' and 'sands' (the Scrap Dig), 'neon' (Inside the Arcade's lights)
+//     'train' (the Giant Toy Box's train drives across from drum to drum),
 //     'bloom' (the Blossom Castle's great flower: its petals stand up and turn), 'love' (ties two bolts together with a string of hearts)
 //   boss: a BOSSES id â€” the boss takes the top wall; most damage wins the stage
 const STAGES = [
@@ -477,7 +478,7 @@ const HOME_ARENAS = [
   { name: 'Blossom Castle',   short: 'Castle',   theme: 'garden',  home: 'haru',    lives: CFG.lives, sky: ['bloom', 'love'], tip: 'Haru\'s home, a castle in the sky. The great blossom rises and turns, then BLOOMS! And now and then two bolts fall in love.' },
   { name: 'Hall of Mirrors',  short: 'Mirrors',  theme: 'mirror',  home: 'chrome',  lives: CFG.lives, sky: ['gates'], tip: 'Chrome\'s home, a ballroom of mirrors. Bolts that roll into a magic mirror come out of its twin!' },
   { name: 'Magnet Yard',      short: 'Magnets',  theme: 'scrap',   home: 'magna',   lives: CFG.lives, bumpers: 'orbit', tip: 'Magna\'s home, a scrapyard under a giant magnet. Four crushed cubes circle the middle.' },
-  { name: 'Giant Toy Box',    short: 'Toys',     theme: 'toybox',  home: 'spinner', lives: CFG.lives, bumpers: 'cross', tip: 'Spinner\'s home, a toy box for giants. Four spinning tops to bounce off.' },
+  { name: 'Giant Toy Box',    short: 'Toys',     theme: 'toybox',  home: 'spinner', lives: CFG.lives, sky: ['train'], tip: 'Spinner\'s home, a toy box for giants. The toy train drives right through: its open wagons catch bolts and the chimney fires them!' },
 ];
 
 // Sky Shipyard's thrusters: seconds before the first one fails and between failures, the warning sputter, how long it
