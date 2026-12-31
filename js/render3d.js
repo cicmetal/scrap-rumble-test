@@ -1114,7 +1114,7 @@ const Render3D = {
     mirror: { top: '#0a0b16', mid: '#1f2338', bottom: '#4a5272', cloud: '#7480a8', flame: '#cfe0ff', motes: 'sparks', mote: '#e8f0ff', ground: 'home' },
     scrap: { top: '#46466e', mid: '#a4627a', bottom: '#f0946a', cloud: '#e8a48c', flame: '#ff7a5a', motes: 'sparks', mote: '#ffb08a', ground: 'home' },
     toybox: { top: '#5a7ae0', mid: '#a8c4ff', bottom: '#ffe0b8', cloud: '#fff8ee', flame: '#ffc83c', ground: 'home' },
-    king: { top: '#2c2160', bottom: '#d88aa0', cloud: '#a080c8', flame: '#b46cff', motes: 'sparks', mote: '#ffd700', ground: 'home' },
+    king: { top: '#3a2a5c', bottom: '#ffb46a', cloud: '#a080c8', flame: '#b46cff', motes: 'sparks', mote: '#ffd700', ground: 'home' },
     // ground 'vault': Rustbeard's hidden treasure cave (buildVault): rock walls, the cave gate, the sea mouth, treasure
     gold: { top: '#0c0806', bottom: '#1c130c', cloud: '#5a4428', flame: '#ffd700', motes: 'sparks', mote: '#fff3b0', ground: 'vault' },
   },
@@ -2026,8 +2026,8 @@ const Render3D = {
       return { p: mix(mix(p0, p1, k), cp, settle), l: mix(mix(l0, l1, k), cl, settle) };
     }
     if (B.hp > 0 && m.slowT > 0 && m.phaseFx) {
-      const k = Math.sin(Math.PI * (1 - m.slowT / EPIC.phase)) * 0.55;
-      return { p: mix(cp, face.p, k), l: mix(cl, face.l, k) };
+      const u = 1 - m.slowT / EPIC.phase, k = sm(clamp(u / 0.22, 0, 1)) * (1 - sm(clamp((u - 0.72) / 0.28, 0, 1))) * 0.92, s = B.phase % 2 ? 1 : -1; // (low and wide: him, and the tower coming down behind him)
+      return v5 ? { p: mix(cp, V(kx - s * 120, 190, kz + 760), k), l: mix(cl, V(kx + s * 210, 330, kz - 300), k) } : { p: mix(cp, face.p, k * 0.6), l: mix(cl, face.l, k * 0.6) };
     }
     if (B.hp <= 0) {
       const d = B.dieT || 0, k = sm(clamp(d / 0.7, 0, 1)) * (1 - sm(clamp((d - 3.2) / 1.2, 0, 1))) * 0.6;
@@ -2173,20 +2173,20 @@ const Render3D = {
   epicAtmosphere(level) {
     const bd = this.backdrop, i = Math.min(1, Math.floor(level)), f = level - i;
     const col = arr => new THREE.Color(arr[i]).lerp(new THREE.Color(arr[i + 1]), f), num = arr => arr[i] + (arr[i + 1] - arr[i]) * f;
-    const top = col(['#2c2160', '#100a2a', '#1e0408']), bot = col(['#d88aa0', '#4e3282', '#a01828']);
+    const top = col(['#3a2a5c', '#140c30', '#22060a']), bot = col(['#ffb46a', '#6a3c8c', '#c23a1c']); // (a golden evening, then night, then the sky on fire: he's the violet one)
     if (bd && bd.skyCanvas) {
       const g = bd.skyCanvas.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
       grad.addColorStop(0, '#' + top.getHexString()); grad.addColorStop(1, '#' + bot.getHexString());
       g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
       if (this.scene.background && this.scene.background.isTexture) this.scene.background.needsUpdate = true;
     }
-    if (this.scene.fog) this.scene.fog.color.copy(col(['#c88aa8', '#3e2a66', '#6a1420']));
+    if (this.scene.fog) this.scene.fog.color.copy(col(['#e8a878', '#4a3468', '#8a2c1c']));
     const E = this.bossParts && this.bossParts.epic;
-    if (E) E.hemi = num([0.9, 0.62, 0.6]);
-    if (this.sky) this.sky.color.copy(col(['#d8ccff', '#9a8ae0', '#ffb4a8']));
-    if (this.sun) { this.sun.color.copy(col(['#ffd8c0', '#b8a8ff', '#ff8a7a'])); this.sun.intensity = num([0.75, 0.5, 0.5]); }
-    const fire = col(['#ffa040', '#c050ff', '#ff3030']), win = col(['#ffcf6a', '#d080ff', '#ff4040']);
-    if (bd && bd.bd.sunGlow) { bd.bd.sunGlow.material.color.copy(col(['#ffb07a', '#7a50ff', '#ff3a2a'])); bd.bd.sunGlow.material.opacity = num([0.55, 0.2, 0.4]); }
+    if (E) E.hemi = num([0.74, 0.66, 0.62]);
+    if (this.sky) this.sky.color.copy(col(['#ffe6cc', '#b8acf0', '#ffc4a4']));
+    if (this.sun) { this.sun.color.copy(col(['#ffc484', '#c8b8ff', '#ff9a68'])); this.sun.intensity = num([1.2, 0.68, 0.8]); }
+    const fire = col(['#ffa040', '#ffa848', '#ff6a28']), win = col(['#ffcf6a', '#ffd27a', '#ff8a48']);
+    if (bd && bd.bd.sunGlow) { bd.bd.sunGlow.material.color.copy(col(['#ffc27a', '#7a50ff', '#ff4a22'])); bd.bd.sunGlow.material.opacity = num([0.55, 0.2, 0.4]); }
     if (bd) for (const mo of bd.motes) mo.o.material.color.copy(col(['#ffd700', '#d8a0ff', '#ff5030']));
     if (bd && bd.home && bd.home.tint) bd.home.tint(level, fire, win); // (the scrap castle: castle.js)
   },

@@ -495,8 +495,8 @@ const Floors = {
       const { g, b, S, rnd } = f, n = 8, p = S / n;
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
         const dark = (i + j) % 2;
-        this.plate(f, i * p, j * p, p, p, dark ? '#261d3c' : '#463a68', 0.04, 2);
-        g.strokeStyle = dark ? 'rgba(180,108,255,0.10)' : 'rgba(255,255,255,0.09)'; g.lineWidth = 1.2; // veins
+        this.plate(f, i * p, j * p, p, p, dark ? '#282229' : '#62544f', 0.04, 2);
+        g.strokeStyle = dark ? 'rgba(255,190,110,0.09)' : 'rgba(255,240,215,0.12)'; g.lineWidth = 1.2; // veins
         for (let v = 0; v < 2; v++) {
           const x = i * p + rnd() * p, y = j * p;
           g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + (rnd() - 0.5) * 60, y + p * 0.3, x + (rnd() - 0.5) * 60, y + p * 0.7, x + (rnd() - 0.5) * 40, y + p); g.stroke();

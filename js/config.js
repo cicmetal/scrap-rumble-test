@@ -394,7 +394,7 @@ const THEMES = {
   egypt:   { floor: '#a8794a', rim: '#7a4a2c', line: 'rgba(80,50,20,0.4)', accent: '#ffb43c' }, // (the Scrap Dig)
   plant:   { floor: '#2e2a26', rim: '#5c5246', line: 'rgba(0,0,0,0.4)',  accent: '#ffa94d' },
   night:   { floor: '#252a38', rim: '#3a4056', line: 'rgba(0,0,0,0.4)',  accent: '#ffe9a0' },
-  king:    { floor: '#241f33', rim: '#4a3d63', line: 'rgba(0,0,0,0.4)',  accent: '#b46cff' },
+  king:    { floor: '#2a2228', rim: '#6e5a48', line: 'rgba(0,0,0,0.4)',  accent: '#b46cff' },
   gold:    { floor: '#3a3020', rim: '#8a6d2a', line: 'rgba(0,0,0,0.35)', accent: '#ffd700' },
   // litFloor: the 3D view's floor color, which stays black until a headlight hits it
   garden:  { floor: '#a98a9c', rim: '#d88aae', line: 'rgba(90,40,66,0.35)', accent: '#ff7ab4' }, // (the Blossom Castle)
@@ -629,7 +629,7 @@ const BOSS_MOVES = {
 // camera sweeps in over his castle and closes on him as he rises, at rise), slow motion when he enters a new phase
 // and on the final blow (slow: the game's speed then, for phase / ko seconds), his castle darkening into a storm
 // phase by phase (lightning every `strikes` seconds per phase), and fireworks over it once he falls.
-const EPIC = { cine: 4.6, rise: 1.0, slow: 0.3, phase: 1.4, ko: 1.8, strikes: [0, [6, 10], [3, 6]] };
+const EPIC = { cine: 4.6, rise: 1.0, slow: 0.3, phase: 2.6, ko: 1.8, strikes: [0, [6, 10], [3, 6]] };
 // The cup's secret bonus stage (a stage with bonus: true, the Gold Vault from Rustbeard's map): a short cinematic
 // before the countdown (cine seconds): letterboxed, the camera drops in over the vault and closes on Nugget, the
 // stage's name slams in at title seconds and his at keeper seconds.

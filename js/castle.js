@@ -91,14 +91,14 @@ Object.assign(Render3D, {
 
   // ---------- the courtyard ----------
   buildScrapcastle(bd, group) {
-    const K = this.homeKit(bd, group, { sky: '#d8ccff', ground: '#6a5478', sun: '#ffd8c0', fog: [2600, 7600], seed: 5150 }), { C, V, G, own } = K, turn = Math.PI / 2;
-    this.sky.intensity = 0.9; this.sun.intensity = 0.75; this.scene.fog.color.set('#c88aa8'); this.camera.far = 8000; this.camera.updateProjectionMatrix();
+    const K = this.homeKit(bd, group, { sky: '#ffe6cc', ground: '#7a5a48', sun: '#ffd29a', fog: [2600, 7600], seed: 5150 }), { C, V, G, own } = K, turn = Math.PI / 2;
+    this.scene.fog.color.set('#e8a878'); // (its light: epicAtmosphere) this.camera.far = 8000; this.camera.updateProjectionMatrix();
     for (const k of ['flags', 'ashlar']) this.paintStone(this.stoneSurface(k));
     Object.assign(C, { fires: [], hue: { lo: { value: new THREE.Color('#e0340a') }, mid: { value: new THREE.Color('#ff8a1c') }, hi: { value: new THREE.Color('#fff0b0') } }, crash: 0, wild: 0, win: 0 });
     // the yard: flagstones, a raised foot round the arena, the carpet in from the gate
     const size = 5200, st = this.stoneSurface('flags'), map = st.map.clone(), nor = st.normalMap.clone(); for (const t of [map, nor]) { t.needsUpdate = true; t.repeat.set(size / 660, size / 660); }
-    const yard = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: '#b2a6c4', map, normalMap: nor, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.78, metalness: 0.02 })); yard.rotation.x = -turn; yard.position.set(0, G - 2, 300); yard.receiveShadow = true; yard.userData.low = true; group.add(yard);
-    const full = ARENA.S + 32, as = this.stoneSurface('ashlar'); for (const [w, h, y] of [[full + 200, 26, G + 13], [full + 110, 24, G + 38]]) { const b = box3(w, h, w, mat3('#d8cce6', { roughness: 0.85, metalness: 0, map: as.map, normalMap: as.normalMap })); b.position.y = y; worldUV(b, 420); group.add(b); }
+    const yard = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: '#988a86', map, normalMap: nor, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.78, metalness: 0.02 })); yard.rotation.x = -turn; yard.position.set(0, G - 2, 300); yard.receiveShadow = true; yard.userData.low = true; group.add(yard);
+    const full = ARENA.S + 32, as = this.stoneSurface('ashlar'); for (const [w, h, y] of [[full + 200, 26, G + 13], [full + 110, 24, G + 38]]) { const b = box3(w, h, w, mat3('#b4a8a4', { roughness: 0.85, metalness: 0, map: as.map, normalMap: as.normalMap })); b.position.y = y; worldUV(b, 420); group.add(b); }
     const carpet = new THREE.Mesh(new THREE.PlaneGeometry(250, 1960, 6, 60), new THREE.MeshStandardMaterial({ map: this.castleCarpet(), roughness: 0.95, metalness: 0 })); { const P = carpet.geometry.attributes.position, uv = carpet.geometry.attributes.uv; for (let k = 0; k < P.count; k++) { const x = P.getX(k), y = P.getY(k); P.setZ(k, 1.5 + 1.6 * Math.sin(y * 0.021 + x * 0.01) + 1.1 * Math.sin(y * 0.057)); uv.setY(k, uv.getY(k) * 1960 / 500); } carpet.geometry.computeVertexNormals(); } carpet.rotation.x = -turn; carpet.position.set(0, G + 1.5, full / 2 + 100 + 980); carpet.receiveShadow = true; carpet.userData.low = true; group.add(carpet);
     // the last of the sunset behind the walls
     const glow = this.halo('#ffb07a', 5200); glow.material.fog = false; glow.material.opacity = 0.55; glow.position.set(-600, 300, -6200); group.add(glow); bd.sunGlow = glow; bd.towers = [];
@@ -107,7 +107,8 @@ Object.assign(Render3D, {
     const back = -1270, side = 1650, front = 1230, wall = (x, z, a, s = 1) => K.put('KcWall', x, z, s, a, G, 0), hung = [];
     wall(-1230, back, 0); wall(1230, back, 0); for (const s of [-1, 1]) { for (const z of [-850, -50, 750]) wall(s * side, z, -s * turn); wall(s * 1085, front + 40, Math.PI, 1.25); }
     const tower = (n, x, z, s, H) => { K.put(n, x, z, s, x * 0.7, G, 0); bd.towers.push(V(x, G + (H + 2.3) * 100 * s, z)); this.castleFire(C, group, x, G + (H + 2.15) * 100 * s, z, 105 * s, x * 0.013, 2.6); };
-    for (const s of [-1, 1]) { tower('KcTower', s * 690, back - 90, 1.12, 9.4); tower('KcTower2', s * side, back, 1.12, 7.6); tower('KcTower2', s * side, front + 60, 1, 7.6); }
+    C.ruin = []; for (const s of [-1, 1]) C.ruin.push(this.breakTower(C, group, own('KcTower', s * 690, G, back - 90, 1.12, s * 483), s, bd)); // (the two behind him break off, one with each new phase)
+    for (const s of [-1, 1]) { tower('KcTower2', s * side, back, 1.12, 7.6); tower('KcTower2', s * side, front + 60, 1, 7.6); }
     own('KcGate', 0, G, front + 40, 1, Math.PI); own('KcFurnace', 0, G, back - 20); for (const s of [-1, 1]) { this.castleFire(C, group, s * 295, G + 845, back + 70, 52, s * 0.7, 2.8); this.castleFire(C, group, s * 390, G + 765, back + 70, 52, s * 1.9, 2.8); }
     const cog = new THREE.Group(); cog.position.set(0, G + 310, back + 137); cog.rotation.x = turn; group.add(cog); C.cog = own('KcCog', 0, 0, 0, 0.97, 0, cog); this.rideSurface(C.cog);
     C.door = new THREE.Mesh(new THREE.CircleGeometry(203, 44), new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uHeat: { value: 0.3 } }, vertexShader: 'varying vec2 vP; void main() { vP = position.xy / 203.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform float uT, uHeat; varying vec2 vP;\n' + this.SUN_NOISE + `void main() { float r = length(vP), n = fbm(vec3(vP.x * 2.6, vP.y * 2.0 - uT * 0.75, uT * 0.22)), m = fbm(vec3(vP * 5.0 + n * 2.0, uT * 0.5));
@@ -124,20 +125,81 @@ Object.assign(Render3D, {
     for (const [x, z, a] of [[-1010, -930, 0.2], [1010, -930, -0.2], [-1330, -330, 0.7], [1370, -390, -0.7]]) { K.put('KcMast', x, z, 1.1, a, G, 70); hung.push({ x: x + Math.sin(a) * 14, y: G + 498, z: z + Math.cos(a) * 14, a, w: 170, h: 345 }); }
     const face = 90; for (const x of [-1230, 1230]) for (const d of [-170, 170]) hung.push({ x: x + d, y: G + 392, z: back + face, a: 0, w: 150, h: 300 }); for (const s of [-1, 1]) for (const z of [-850, -50, 750]) for (const d of [-170, 170]) hung.push({ x: s * (side - face), y: G + 392, z: z + d, a: -s * turn, w: 150, h: 300 });
     this.castleCloth(C, group, hung);
+    this.castleRubble(C, group, G);
     for (const [x, z, y, n] of [[-690, back - 90, 1250, 4], [690, back - 90, 1250, 4], [905 - 60, -500, 480, 3]]) K.smoke(x, G + y, z, n > 3 ? 190 : 80, '#5a4a6a', n > 3 ? 620 : 260, n, n > 3 ? 90 : 34);
     K.done();
     // the corner turrets' drums (m.pillars): lit once the pillars are up (updateScrapcastle)
     const mats = C.sig = {}; group.traverse(n => { if (n.isMesh && /^KcSig[RYG]$/.test(n.material.name)) mats[n.material.name[5]] = n.material; });
     // the storm's colours (epicAtmosphere): the fires' and the windows'
-    const orange = ['#e0340a', '#ff8a1c', '#fff0b0'], violet = ['#5a0cc8', '#c04cff', '#ffe4ff'], red = ['#9a0408', '#ff2c1c', '#ffd890'], lamps = {}; this.models.castle.traverse(n => { if (n.isMesh && /^Kc(Glow|Window)$/.test(n.material.name)) lamps[n.material.name] = n.material; });
-    C.tint = (level, fire, win) => { const i = Math.min(1, Math.floor(level)), f = level - i, S = [orange, violet, red]; ['lo', 'mid', 'hi'].forEach((k, n) => C.hue[k].value.set(S[i][n]).lerp(new THREE.Color(S[i + 1][n]), f)); for (const q of C.fires) q.h.material.color.copy(fire); if (lamps.KcGlow) { const e = fire.clone(); e.r *= 0.95; e.g *= 0.5; e.b *= fire.b > 0.5 ? 0.9 : 0.4; lamps.KcGlow.color.copy(e).multiplyScalar(0.5); lamps.KcGlow.emissive.copy(e); lamps.KcGlow.emissiveIntensity = 0.75; } if (lamps.KcWindow) { lamps.KcWindow.color.copy(win); lamps.KcWindow.emissive.copy(win); } };
+    const orange = ['#e0340a', '#ff8a1c', '#fff0b0'], bright = ['#e8480a', '#ffa026', '#fff4c0'], red = ['#b01004', '#ff4a14', '#ffd890'], lamps = {}; this.models.castle.traverse(n => { if (n.isMesh && /^Kc(Glow|Window)$/.test(n.material.name)) lamps[n.material.name] = n.material; });
+    C.tint = (level, fire, win) => { const i = Math.min(1, Math.floor(level)), f = level - i, S = [orange, bright, red]; ['lo', 'mid', 'hi'].forEach((k, n) => C.hue[k].value.set(S[i][n]).lerp(new THREE.Color(S[i + 1][n]), f)); for (const q of C.fires) q.h.material.color.copy(fire); if (lamps.KcGlow) { const e = fire.clone(); e.r *= 0.95; e.g *= 0.5; e.b *= fire.b > 0.5 ? 0.9 : 0.4; lamps.KcGlow.color.copy(e).multiplyScalar(0.5); lamps.KcGlow.emissive.copy(e); lamps.KcGlow.emissiveIntensity = 0.75; } if (lamps.KcWindow) { lamps.KcWindow.color.copy(win); lamps.KcWindow.emissive.copy(win); } };
     C.tint(0, new THREE.Color('#ffa040'), new THREE.Color('#ffcf6a'));
+  },
+
+  // ---------- the castle falls apart ----------
+  // The top of one of the towers behind the throne, cut off where two of its tanks meet, so it can topple outward onto the wall.
+  breakTower(C, group, o, side, bd) {
+    const cut = 560 * 1.12, top = new THREE.Group(); o.updateMatrixWorld(true); top.position.copy(o.position); top.position.y += cut; top.position.x += side * 215; group.add(top); top.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(top.matrixWorld).invert(), v = new THREE.Vector3(), base = o.getWorldPosition(new THREE.Vector3()).y + cut;
+    o.traverse(n => {
+      if (!n.isMesh) return; const g = floatGeometry(n.geometry), P = g.attributes.position, up = new Uint8Array(P.count), ix = g.index ? g.index.array : Array.from({ length: P.count }, (_, k) => k), hi = [], lo = [];
+      for (let k = 0; k < P.count; k++) up[k] = v.fromBufferAttribute(P, k).applyMatrix4(n.matrixWorld).y > base - 4 ? 1 : 0;
+      for (let k = 0; k < ix.length; k += 3) (up[ix[k]] + up[ix[k + 1]] + up[ix[k + 2]] > 1 ? hi : lo).push(ix[k], ix[k + 1], ix[k + 2]);
+      if (!hi.length) return; const t = g.clone(); t.setIndex(hi); t.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, n.matrixWorld)); g.setIndex(lo); g.computeBoundingSphere(); t.computeBoundingSphere();
+      n.geometry = g; n.userData.ownGeo = true; const q = new THREE.Mesh(t, n.material); q.castShadow = q.receiveShadow = true; top.add(q);
+    });
+    this.castleFire(C, top, -side * 215, (9.4 - 5.6 + 2.15) * 112, 0, 118, side * 9, 2.6); bd.towers.push(new THREE.Vector3(o.position.x, o.position.y + 1300, o.position.z));
+    return { top, side, x: top.position.x, y: top.position.y, a: 0, v: 0, on: false, hits: 0, at: new THREE.Object3D() };
+  },
+  // Blocks of masonry that come down round the arena as he rages (where: x, z, size), and the cracks his fire opens in the floor.
+  RUBBLE: [[-556, -196, 62], [548, -150, 70], [-700, -330, 84], [712, -420, 78], [-566, 74, 50], [742, 190, 72], [560, 300, 56], [-742, 60, 66], [-545, 330, 58], [-840, -160, 90], [850, -230, 88], [-600, -500, 66], [610, -560, 74], [-760, 540, 80]],
+  castleRubble(C, group, G) {
+    const geo = new THREE.BoxGeometry(1, 0.72, 0.86, 3, 2, 3), P = geo.attributes.position; for (let k = 0; k < P.count; k++) { const x = P.getX(k), y = P.getY(k), z = P.getZ(k), e = 1 - 0.2 * hash(Math.round(x * 9) * 3.1 + Math.round(y * 9) * 7.7 + Math.round(z * 9) * 5.3), c = Math.abs(x) + Math.abs(y) + Math.abs(z) > 1.1 ? 0.88 : 1; P.setXYZ(k, x * e * c, y * e * c, z * e * c); } geo.computeVertexNormals();
+    const st = this.surface('rock_face_03'), o = new THREE.InstancedMesh(geo, mat3('#d8ccc6', { roughness: 0.9, metalness: 0, map: st.map, normalMap: st.normalMap }), this.RUBBLE.length * 2); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; group.add(o);
+    const M0 = new THREE.Matrix4().makeScale(0, 0, 0), list = []; this.RUBBLE.forEach(([x, z, s], k) => { for (const j of [0, 1]) list.push({ x: x + j * s * 1.2, z: z + j * s * 0.7, s: (j ? 0.6 : 1.25) * s, ph: 2 + k % 2, wait: hash(k * 3.7 + j) * 1.1 + j * 0.12, r: [hash(k + j) * 6, hash(k * 2 + j) * 6, hash(k * 5 + j) * 6], t: null, h: 0, down: false }); });
+    for (let k = 0; k < list.length; k++) o.setMatrixAt(k, M0); C.rubble = { o, list, G, m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3(), at: new THREE.Object3D() }; group.add(C.rubble.at); for (const r of C.ruin) group.add(r.at);
+    // the cracks: branching out from under his throne; R: how far along the way, so they can grow
+    const t = this.crackMap(), U = C.cracks = { uMap: { value: t }, uK: { value: 0 }, uT: { value: 0 }, uC: { value: new THREE.Color('#8a2cff') } };
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(ARENA.S - 8, ARENA.S - 8), new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D uMap; uniform float uK, uT; uniform vec3 uC; varying vec2 vU; void main() { vec4 q = texture2D(uMap, vU); float far = (1.0 - q.r) / 0.784, on = smoothstep(far - 0.02, far + 0.05, uK * 1.12) * step(0.05, q.r), deep = smoothstep(0.4, 0.95, q.g), edge = smoothstep(0.08, 0.2, q.g);
+        float beat = 0.8 + 0.2 * sin(uT * 3.2 - far * 9.0); vec3 c = mix(vec3(0.05, 0.03, 0.05), mix(uC, vec3(1.0, 0.86, 1.0), smoothstep(0.85, 1.0, q.g) * 0.6) * beat, deep); gl_FragColor = vec4(c, on * max(edge * 0.8, deep)); }` }));
+    f.rotation.x = -Math.PI / 2; f.position.y = 0.7; f.renderOrder = 1; f.visible = false; this.root.add(f); C.crackMesh = f;
+  },
+  crackMap() { // (drawn once and kept)
+    if (this.crackTex) return this.crackTex;
+    const N = 1024, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), rnd = this.seeded(431); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.lineCap = 'round'; g.globalCompositeOperation = 'lighten';
+    const crack = (x, y, a, w, d, L) => { // straight, angular breaks: they zigzag about their way, and split at the corners
+      let way = a; for (let k = 0; k < L; k++) {
+        const l = 24 + rnd() * 40, b = way + (k % 2 ? 1 : -1) * (0.25 + rnd() * 0.6), nx = x + Math.cos(b) * l, ny = y + Math.sin(b) * l, v = Math.round(255 - 200 * Math.min(1, d));
+        for (const [q, e] of [[2.1, 70], [0.62, 255]]) { g.strokeStyle = `rgb(${v},${e},0)`; g.fillStyle = g.strokeStyle; g.lineWidth = Math.max(1.6, w * q * (0.75 + rnd() * 0.5)); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); }
+        x = nx; y = ny; d += l / N * 0.95; way += (rnd() - 0.5) * 0.3; w *= 0.93; if (w > 4 && rnd() < 0.3) crack(x, y, way + (rnd() < 0.5 ? -1 : 1) * (0.7 + rnd() * 0.5), w * 0.6, d, L * 0.45); if (x < -20 || x > N + 20 || y > N + 20 || y < -20) break;
+      } };
+    g.lineCap = 'butt'; g.lineJoin = 'miter'; for (const [x, a] of [[360, 2.45], [455, 1.8], [590, 1.35], [675, 0.7]]) crack(x, 16, a, 15, 0, 24);
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; this.sharedMaps.add(t); return (this.crackTex = t);
+  },
+  updateRuin(m, C, R, ph, fallen) {
+    const dt = 1 / 60, dust = (at, n, size, rise, spread) => { if (!R) return; for (let k = 0; k < n; k++) { const w = at.position.clone(); at.position.x += (Math.random() - 0.5) * spread; at.position.z += (Math.random() - 0.5) * spread * 0.5; at.updateMatrixWorld(true); this.rustPuff(R, at, k % 3 ? '#b8a48c' : '#8a7664', size, rise); at.position.copy(w); } }; // (real time: it all comes down while he's raging in slow motion)
+    C.ruin.forEach((r, i) => {
+      if (!r.on && ph >= 2 + i) { r.on = true; r.wait = 0.35; r.v = 0; Sound.ko(); }
+      if (!r.on || r.rest) return; if ((r.wait -= dt) > 0) { r.top.position.x = r.x + (Math.random() - 0.5) * 9; if (Math.random() < 0.4) { r.at.position.set(r.x, r.y, -1300); dust(r.at, 1, 60, 30, 260); } return; }
+      r.v += (0.5 + 3.4 * Math.sin(r.a)) * dt; r.a += r.v * dt; const end = 1.44; if (r.a > end) { r.a = end; r.hits++; r.v *= -0.24; r.at.position.set(r.x + r.side * 430, r.y - 60, -1240); dust(r.at, r.hits > 1 ? 4 : 12, 150, 60, 700); Sound.wall(r.hits > 1 ? 300 : 900); if (r.hits > 2 || Math.abs(r.v) < 0.05) r.rest = true; }
+      r.top.rotation.z = -r.side * r.a; r.top.position.set(r.x, r.y - 46 * (r.a / end), r.top.position.z);
+    });
+    const Q = C.rubble; let moved = false;
+    Q.list.forEach((q, k) => {
+      if (q.down || q.ph > ph) return; if (q.t == null) q.t = -q.wait; q.t += dt; if (q.t < 0) return; moved = true; const y0 = 980, g = 1500, fall = Math.sqrt(2 * y0 / g), rest = Q.G + q.s * 0.3; let y, spin;
+      if (q.t < fall) { y = rest + y0 - 0.5 * g * q.t * q.t; spin = 1 + (fall - q.t) * 2.6; } else { const u = q.t - fall; if (!q.hit) { q.hit = true; Q.at.position.set(q.x, Q.G + 20, q.z); dust(Q.at, q.s > 50 ? 3 : 1, q.s * 0.9, 34, q.s); if (q.s > 60) Sound.wall(420); } y = rest + Math.max(0, 90 * u - 0.5 * 900 * u * u); spin = 1; if (u > 0.3) { y = rest; q.down = true; } }
+      Q.e.set(0.16 * Math.sin(q.r[0]) + (spin - 1) * 1.7, q.r[1], 0.16 * Math.sin(q.r[2]) + (spin - 1) * 1.1); Q.q.setFromEuler(Q.e); Q.m.compose(Q.p.set(q.x, y, q.z), Q.q, Q.s.set(q.s, q.s, q.s)); Q.o.setMatrixAt(k, Q.m);
+    });
+    if (moved) Q.o.instanceMatrix.needsUpdate = true;
+    const U = C.cracks, want = fallen ? 0 : [0, 0.5, 1][Math.min(2, ph - 1)]; U.uK.value += clamp(want - U.uK.value, -dt * 0.5, dt * 0.55); U.uT.value = C.clock; C.crackMesh.visible = U.uK.value > 0.01;
   },
   updateScrapcastle(m, C) {
     const { t: mt, h } = this.homeHeat(m, C, 1.8), B = m.boss, P = this.bossParts, R = P && P.jk, real = 1 / 60; if (!C.jib) return;
     // its own clock: the yard's at work through his entrance and after he's gone too, and slows with the slow motion
     const t = C.clock = (C.clock || 0) + real * (m.slowT > 0 ? EPIC.slow : 1), dt = real * (m.slowT > 0 ? EPIC.slow : 1), ph = B ? B.phase : 1, fallen = !!B && B.hp <= 0, roar = R && R.roar > 0 ? 1 : 0;
     if (!C.lit) { C.lit = true; for (const pl of m.pillars) this.castleFire(C, this.root, pl.x - ARENA.CX, 128, pl.y - ARENA.CY, 48, pl.x * 0.011 + pl.y * 0.007, 3); const E = P && P.epic; this.epicAtmosphere(E ? E.level : 0); }
+    if (C.rubble) this.updateRuin(m, C, R, ph, fallen);
     C.wild += ((fallen ? 0.35 : Math.min(1.5, (ph - 1) * 0.45 + 0.7 * roar + 0.3 * h)) - C.wild) * Math.min(1, dt * 2.4); const W = C.wild;
     // fire: taller as the storm builds; it leaps when he roars
     for (const f of C.fires) { const fl = 1 + 0.12 * Math.sin(t * 11 + f.k * 9) * Math.sin(t * 7.3 + f.k * 5); for (const c of f.cards) { c.U.uT.value = t + f.k; c.U.uK.value = 0.78 + 0.3 * W; c.U.uR.value = c.r * (0.95 + 0.22 * W) * (0.97 + 0.05 * fl); } f.h.scale.setScalar(f.r * f.glow * fl * (1 + 0.15 * W)); f.h.material.opacity = 0.42 + 0.12 * W; }
@@ -159,11 +221,11 @@ Object.assign(Render3D, {
 
 // It joins the homes' lists, though nobody but the King lives there (boss: homeOf takes it without a stage's `home`).
 {
-  const H = Render3D.HOMES.king = { model: 'castle', boss: true, make: 'Scrapcastle', pillar: 'KcPillar', tile: 420, surfaces: ['rock_face_03', 'rusty_metal_02', 'metal_plate_02', 'rusty_corrugated_iron'], base: ['@ashlar', '#b8acc8', 0.9, 0], wall: ['@ashlar', '#e8def4', 0.85, 0], core: ['KcStone', 'KcStoneDark'] };
+  const H = Render3D.HOMES.king = { model: 'castle', boss: true, make: 'Scrapcastle', pillar: 'KcPillar', tile: 420, surfaces: ['rock_face_03', 'rusty_metal_02', 'metal_plate_02', 'rusty_corrugated_iron'], base: ['@ashlar', '#8e8280', 0.9, 0], wall: ['@ashlar', '#c2b6b2', 0.85, 0], core: ['KcStone', 'KcStoneDark'] };
   Render3D.MODELS[H.model] = H.model; const W = Render3D.WORLDS.king; W[0] = [...new Set([...W[0], H.model])]; W[1] = [...new Set([...W[1], ...H.surfaces])]; Render3D.CORE_LOOK.king = H.core;
   const paint = (tint, rough = 0.6) => ['metal_plate_02', tint, rough, 0.05, 170, 1.3];
   Object.assign(Render3D.JUNGLE_SURFACES, {
-    KcStone: ['@ashlar', '#e8def4', 0.88, 0, 420], KcStoneDark: ['@ashlar', '#a498ba', 0.9, 0, 420], KcIron: ['metal_plate_02', '#8a8296', 0.5, 0.25, 130, 1.1], KcDark: ['metal_plate_02', '#46414f', 0.6, 0.15, 130], KcRust: ['rusty_metal_02', '#d88a5c', 0.8, 0.05, 150, 1.15], KcTin: ['rusty_corrugated_iron', '#e8c0a0', 0.8, 0, 120, 1.4],
+    KcStone: ['@ashlar', '#c2b6b2', 0.88, 0, 420], KcStoneDark: ['@ashlar', '#8e8280', 0.9, 0, 420], KcIron: ['metal_plate_02', '#8a8296', 0.5, 0.25, 130, 1.1], KcDark: ['metal_plate_02', '#46414f', 0.6, 0.15, 130], KcRust: ['rusty_metal_02', '#d88a5c', 0.8, 0.05, 150, 1.15], KcTin: ['rusty_corrugated_iron', '#e8c0a0', 0.8, 0, 120, 1.4],
     KcPlum: paint('#7e4cc4'), KcTeal: paint('#34a39c'), KcRed: paint('#c43c34'), KcYellow: paint('#e6a62c'), KcCream: paint('#d8ccb0'), KcGold: ['metal_plate_02', '#ffc850', 0.32, 0.7, 120, 1.25], KcChrome: ['metal_plate_02', '#dfe4f0', 0.26, 0.75, 120, 1.35], KcRubber: ['metal_plate_02', '#2c2933', 0.9, 0, 90], KcGlass: ['@soft', '#5a6c88', 0.15, 0.2, 200], KcWood: ['wood_planks', '#c08a5c', 0.85, 0, 90],
   });
 }

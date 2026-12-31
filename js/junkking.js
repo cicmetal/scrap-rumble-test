@@ -31,7 +31,7 @@ Object.assign(Render3D, {
     const at = o => o && { o, x: o.position.x, y: o.position.y, z: o.position.z, r: o.rotation.clone() }, list = (n, c) => Array.from({ length: c }, (_, k) => P.head.getObjectByName(n + k)).filter(Boolean);
     Object.assign(R, { head: at(P.head), crown: at(P.crown), brows: list('Part_Brow_', 2).map(at), jaw: at(P.head.getObjectByName('Part_Jaw')), bars: at(P.head.getObjectByName('Part_Bars')), strands: list('Part_Strand_', 7).map(o => ({ o, z: 0, zv: 0, x: 0, xv: 0 })), gear: R.throne.getObjectByName('Part_Gear') });
     for (const [n, ph] of [['Part_Drop_2_0', 2], ['Part_Drop_3_0', 3], ['Part_Drop_3_1', 3]]) { const o = R.body.getObjectByName(n); if (o) R.drops.push({ ...at(o), ph, k: R.drops.length, off: false }); }
-    this.scrapFire(R, P); this.scrapCape(R, g);
+    this.scrapFire(R, P); this.scrapCape(R, g); this.scrapGold(R, P, g);
     this.bossParts = P;
   },
   // Each piece's own materials: car paint gone to rust in patches (the photo rust, pinned to the piece), metal that catches the
@@ -74,6 +74,27 @@ Object.assign(Render3D, {
     mesh.geometry = mesh.geometry.clone(); mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); mesh.userData.ownGeo = true;
   },
   // His hoard's front, his goal: heaped coins lit from within (placeBoss colours it and makes it pulse).
+  // His gold: coins that burst out of the hoard as he's hit. Those that land by his wall stay lying there; the ones out on the field
+  // are gone after a moment. The hoard itself sinks as his health does.
+  scrapGold(R, P, g) {
+    const N = 170, geo = new THREE.CylinderGeometry(7.4, 7.4, 2.2, 18), o = new THREE.InstancedMesh(geo, mat3('#ffc83c', { metalness: 0.7, roughness: 0.26, envMap: this.metalEnv(), envMapIntensity: 1.25, emissive: '#a86400', emissiveIntensity: 0.35 }), N); o.castShadow = true; o.frustumCulled = false; this.root.add(o);
+    const M0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let k = 0; k < N; k++) o.setMatrixAt(k, M0); let hoard = null; g.traverse(n => { if (n.isMesh && n.material === P.mouthMat) hoard = n; });
+    R.gold = { o, next: 0, hoard: hoard && { o: hoard, y: hoard.position.y, s: hoard.scale.y, k: 1 }, m: new THREE.Matrix4(), e: new THREE.Euler(), q: new THREE.Quaternion(), s: new THREE.Vector3(), list: Array.from({ length: N }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: [0, 0, 0], w: [0, 0], n: 0, t: 0, still: false })) };
+  },
+  goldBurst(R, B, P, n, wild = 1) {
+    const D = R.gold, z = ARENA.T - 22 - ARENA.CY + P.depth; for (let k = 0; k < n; k++) { const q = D.list[D.next]; D.next = (D.next + 1) % D.list.length; const side = Math.random() < 0.5 ? -1 : 1;
+      Object.assign(q, { on: true, n: 0, t: 0, still: false, r: [Math.random() * 6, Math.random() * 6, 0], w: [(Math.random() - 0.5) * 26, (Math.random() - 0.5) * 14] }); q.p.set(B.x - ARENA.CX + (Math.random() - 0.5) * 190, 26 + Math.random() * 14, z + 4); q.v.set(side * (30 + Math.random() * 190) * wild, (170 + Math.random() * 260) * Math.sqrt(wild), 14 + Math.pow(Math.random(), 2.2) * (B.hp > 0 ? 120 : 260)); }
+  },
+  goldFly(R, B, dt, share) {
+    const D = R.gold, wall = ARENA.T - ARENA.CY; let any = false; const h = D.hoard; if (h) { h.k += (0.5 + 0.5 * share - h.k) * Math.min(1, dt * 3); h.o.scale.y = h.s * h.k; h.o.position.y = h.y - h.s * (1 - h.k); }
+    D.list.forEach((q, k) => {
+      if (!q.on || q.still || dt <= 0) return; any = true; q.t += dt; let s = 1;
+      if (q.n < 4) { q.v.y -= 780 * dt; q.p.addScaledVector(q.v, dt); q.r[0] += q.w[0] * dt; q.r[1] += q.w[1] * dt; q.p.x = clamp(q.p.x, -ARENA.S / 2 + 125, ARENA.S / 2 - 125); if (q.p.y < 2 && q.v.y < 0) { q.p.y = 2; q.v.y *= -0.42; q.v.x *= 0.66; q.v.z *= 0.6; q.w[0] *= 0.6; if (++q.n >= 4) { q.r[0] = 0.1 * Math.sin(k); q.rest = q.t; } } }
+      else if (q.p.z < wall + 62) q.still = true; else { s = 1 - clamp((q.t - q.rest - (B.hp > 0 ? 0.1 : 0.9)) / 0.35, 0, 1); if (s <= 0) q.on = false; }
+      D.m.compose(q.p, D.q.setFromEuler(D.e.set(q.r[0], q.r[1], 0)), D.s.set(s, s, s)); D.o.setMatrixAt(k, D.m);
+    });
+    if (any) D.o.instanceMatrix.needsUpdate = true;
+  },
   hoardMat() {
     if (!this.coinTex) {
       const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const g = c.getContext('2d'), rnd = this.seeded(77); const bg = g.createLinearGradient(0, 0, 0, 160); bg.addColorStop(0, '#8a5a10'); bg.addColorStop(1, '#4a2a06'); g.fillStyle = bg; g.fillRect(0, 0, 1024, 160);
@@ -182,9 +203,10 @@ Object.assign(Render3D, {
     const R = P.jk, U = R.U, t = m.time + Math.min(m.cineT || 0, EPIC.rise) + B.introT + (m.winner ? m.victoryT : 0), real = 1 / 60, dt = R.t == null ? 0 : clamp(t - R.t, 0, 0.05), ease = k => 1 - Math.exp(-dt * k), out = B.hp <= 0; R.t = t; U.uT.value = t;
     // what just happened
     const lives = m.players.reduce((a, p) => a + (p.lives || 0), 0); if (R.lives != null && lives < R.lives && !out && m.countdown <= 0) R.joy = 1.3; R.lives = lives;
-    if (B.hp < R.hp) { R.ouch = 1; R.jolt = 1; for (let k = 0; k < 4; k++) this.rustPuff(R, pick(R.stacks), '#4a4250', 20, 60); } R.hp = B.hp;
+    if (B.hp < R.hp) { this.goldBurst(R, B, P, out ? 70 : 18 + 6 * (R.hp - B.hp), out ? 1.5 : 1); R.ouch = 1; R.jolt = 1; for (let k = 0; k < 4; k++) this.rustPuff(R, pick(R.stacks), '#4a4250', 20, 60); } R.hp = B.hp;
     if (!R.lit && !out && (B.introT > 1.35 || (!m.cine && m.countdown <= 0))) { R.lit = true; R.roar = 1.6; if (B.introT > 0) for (const o of R.stacks) for (let k = 0; k < 2; k++) this.rustPuff(R, o, '#3a3040', 24, 90); }
-    if (B.phase > R.phase) { R.phase = B.phase; R.roar = 1.8; for (const q of R.drops) if (q.ph <= R.phase && !q.off) this.scrapOff(R, q.o, q.k); if (R.phase > 1 && !R.shaved) { R.shaved = true; R.strands.forEach((q, k) => this.scrapOff(R, q.o, 0, [(k % 2 ? 1 : -1) * (120 + 45 * k), 200 + 30 * k, 190 + 20 * k], false, true)); } } // (his beard of spanners goes with the bonnet: nothing in front of the fire)
+    this.goldFly(R, B, dt, Math.max(0, B.hp) / B.maxHp);
+    if (B.phase > R.phase) { R.phase = B.phase; R.roar = 1.8; this.goldBurst(R, B, P, 45, 1.35); for (const q of R.drops) if (q.ph <= R.phase && !q.off) this.scrapOff(R, q.o, q.k); if (R.phase > 1 && !R.shaved) { R.shaved = true; R.strands.forEach((q, k) => this.scrapOff(R, q.o, 0, [(k % 2 ? 1 : -1) * (120 + 45 * k), 200 + 30 * k, 190 + 20 * k], false, true)); } } // (his beard of spanners goes with the bonnet: nothing in front of the fire)
     for (const k of ['roar', 'joy', 'ouch']) R[k] = Math.max(0, R[k] - dt); R.jolt = Math.max(0, (R.jolt || 0) - dt * 1.7);
     const mood = this.kingMood(m, B, R), M = this.KING_MOODS[mood], still = out ? 0 : 1, mv = B.move;
     const base = [0.45, 0.8, 1.05][Math.min(2, R.phase - 1)], want = out ? (B.dieT < 1.9 ? 1.5 + 0.4 * Math.sin(t * 40) : 0) : !R.lit ? 0 : Math.max(0.15, base + M.heat + 0.05 * Math.sin(t * 2.4)); R.heat += (want - R.heat) * ease(want > R.heat ? 7 : 3); const H = R.heat; U.uHeat.value = H;
