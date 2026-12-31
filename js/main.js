@@ -540,14 +540,18 @@ const game = {
       for (const p of this.demo.players) { p.ctrl = null; p.human = false; p.pn = 0; }
       this.demo.countdown = 0;
     }
-    if (!this.demo) return;
+    if (!this.demo || this.demoMaking()) return;
     Sound.silent = true;
     this.demo.update(dt);
     Sound.silent = false;
   },
+  demoMaking() { return !!this.demo && View.mode === '3d' && Render3D.supports(this.demo) && (Render3D.match !== this.demo || !!Render3D.warm); },
   drawDemo() {
     if (!this.demo) return;
-    if (View.mode === '3d' && Render3D.supports(this.demo)) {
+    if (this.demoMaking()) { // (its arena is still being made, a bit each frame, in the dark)
+      this.demoDim = 1;
+      Render3D.prepare(this.demo, this.state === 'loading' || document.hidden ? Infinity : 8);
+    } else if (View.mode === '3d' && Render3D.supports(this.demo)) {
       Render3D.cinematic = true;
       Render3D.draw(ctx, canvas, this.demo);
       Render3D.cinematic = false;
@@ -1051,6 +1055,8 @@ function runFrame(now) {
     }
   }
   if (game.state === 'select' && game.coopSel && game.coopSel.goT > 0 && (game.coopSel.goT -= dt) <= 0) game.coopStart();
+  // the cup's next arena is fetched while you read the results, so it's in by the time its splash comes up
+  if (['report', 'cupResults', 'cup'].includes(game.state) && Save.data.cup && View.mode === '3d' && Render3D.supports(null)) Render3D.need(STAGES[Save.data.cup.stage]);
   game.giveUpT = Math.max(0, game.giveUpT - dt);
   Music.update(dt, game.musicFor(), game.state === 'paused');
   Input.pads = []; // the match read last frame's pads; the HUD registers fresh ones while drawing
@@ -1091,8 +1097,8 @@ function runFrame(now) {
     // build the match's 3D scene under the VS screen (it covers the whole screen): once, when its world's in and the
     // splash has slid into place, then its shaders and textures a few milliseconds a frame, so the splash never freezes
     if (m && View.mode === '3d' && Render3D.supports(m) && game.worldIn) {
-      if (Render3D.match !== m) { if (game.vsT < 1.9) Render3D.build(m, true); }
-      else if (Render3D.warm && Render3D.warmStep(document.hidden ? 5000 : game.vsT > 0.5 ? 10 : 24)) Render3D.draw(ctx, canvas, m); // (ready: one frame drawn, the last few bits)
+      const waiting = Render3D.match !== m || Render3D.warm;
+      if (waiting && game.vsT < 1.9 && Render3D.prepare(m, document.hidden ? Infinity : game.vsT > -1 ? 8 : 20)) Render3D.draw(ctx, canvas, m); // (ready: one frame drawn, the last few bits)
     }
     UI.drawVS(ctx, game);
   }

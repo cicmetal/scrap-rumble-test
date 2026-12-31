@@ -1403,6 +1403,9 @@ const Render3D = {
   },
 
   // A canvas texture drawn once per kind and kept (each call gets its own texture object, so its own repeat).
+  // (the big ones an arena draws, by theme: [method, argument]. They're drawn ahead, one a step, see buildSteps)
+  PAINTED: { space: [['starTexture'], ['coronaTexture'], ['ringTexture']], neon: [['boardTexture', false], ['boardTexture', true]],
+    king: [['stoneSurface', 'flags'], ['stoneSurface', 'ashlar'], ['castleBanner'], ['castleCarpet'], ['crackMap']] },
   canvasTex(kind, w, h, draw, rx = 1, ry = 1) {
     const cache = this.texCanvases = this.texCanvases || {};
     if (!cache[kind]) {
@@ -2484,7 +2487,7 @@ const Render3D = {
 
   draw(ctx, canvas, m) {
     if (this.match !== m) this.build(m);
-    while (this.warm) this.warmStep(1000); // (play's starting: the rest at once)
+    this.finish(); // (play's starting: the rest at once)
     const r = this.renderer, [rw, rh] = this.fitResolution(canvas);
     if (r.domElement.width !== rw || r.domElement.height !== rh) r.setSize(rw, rh, false);
     const ex = SCREEN.ex, aspect = (W + 2 * ex) / H; // wide screens see more to the sides, same view in the middle
@@ -2521,11 +2524,36 @@ const Render3D = {
 
   // ---------- building the scene for a match ----------
 
-  // slowly: get everything ready a bit at a time afterwards (warmStep), instead of in one go.
+  // The scene is made in small steps, so no single frame ever has to wait for much: buildSteps stops at every yield,
+  // and warmStep goes on from there, a few milliseconds a frame, while a splash (or a dark screen) covers it.
+  // slowly: just get it started, for warmStep to go on with; otherwise it's all done at once.
   build(m, slowly = false) {
+    if (this.warm) this.warm.return(); // (one that was still being made)
     this.dispose();
     this.match = m;
-    this.warm = null;
+    this.warm = this.buildSteps(m);
+    if (!slowly) this.finish();
+  },
+  finish() { while (this.warm) this.warmStep(Infinity); }, // (the rest of a build at once)
+  // The next bit of a slow build, about ms long: call it each frame until it says true. (A step that says 'wait' has
+  // nothing to do until the graphics card is ready: on to the next frame.)
+  warmStep(ms = 10) {
+    const w = this.warm, t0 = performance.now();
+    this.hurry = ms === Infinity;
+    while (this.warm === w && w) {
+      this.stepMs = ms - (performance.now() - t0);
+      const s = w.next();
+      if (s.done) { if (this.warm === w) this.warm = null; break; }
+      if (!this.hurry && (s.value === 'wait' || performance.now() - t0 > ms * 0.6)) return false;
+    }
+    return true;
+  },
+  // Is a match's scene ready to be drawn? If not, get on with it for about ms.
+  prepare(m, ms) {
+    if (this.match !== m) { this.build(m, true); return false; }
+    return !this.warm || this.warmStep(ms);
+  },
+  * buildSteps(m) {
     const { S, CX, CY } = ARENA, rim = 16, full = S + rim * 2, th = m.theme;
     const scene = this.scene = new THREE.Scene();
     const root = this.root = new THREE.Group(); // everything on the arena; the vault floor tilts it
@@ -2558,7 +2586,10 @@ const Render3D = {
     this.floorTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     // the theme's floor art comes with a bump map (seams, rivets, cracks catch the light); ice and marble are glossier.
     // (the neon floor stays matte: glossier, the bots' headlights glared off it as a big white blob)
-    const tid = m.stage ? m.stage.theme : 'yard', art = typeof Floors !== 'undefined' && Floors.get(tid);
+    const tid = m.stage ? m.stage.theme : 'yard';
+    yield;
+    const art = typeof Floors !== 'undefined' && Floors.get(tid);
+    yield;
     const floorMat = new THREE.MeshStandardMaterial({ map: this.floorTex, metalness: 0,
       roughness: neon ? 0.85 : { ice: 0.35, king: 0.4, gold: 0.5, storm: 0.55, mirror: 0.28, toybox: 0.7 }[tid] || 0.85 });
     if (art) { floorMat.bumpMap = new THREE.CanvasTexture(art.bump); floorMat.bumpScale = 1.6; }
@@ -2588,7 +2619,9 @@ const Render3D = {
         for (let k = 0; k < 8; k++) pieces.push(this.placeOnSide(this.arenaPiece('EdgeSeg', { Accent: edgeAccent }), i, -rim + 48 + k * 96, -rim));
         pieces.push(this.placeOnSide(this.arenaPiece('EdgeCorner', { Accent: edgeAccent }), i, S + rim, -rim));
       }
+      yield;
       this.mergeStatic(root, pieces);
+      yield;
     }
     // (the stone, rock and plank arenas: textures laid out by real size, see worldUV; tile: game units per tile)
     const tile = home ? home.tile : jungle ? 150 : frost || vaultArt ? 150 : foundry ? 300 : space ? 300 : 0;
@@ -2664,6 +2697,7 @@ const Render3D = {
       // its power core: the battery behind the goal that holds the bot's lives (not on a boss's walls)
       const bossWall = m.boss && (m.boss.track ? k > 0 : k === 2);
       this.cores[k] = !p.absent && !p.sitOut && !bossWall && !m.vault ? this.makeCore(p) : null;
+      yield;
     }
 
     // the corner pillars, each with a chute (or the vault's hole) facing the middle at floor level
@@ -2747,11 +2781,13 @@ const Render3D = {
         g.add(mo.sign);
       }
       this.mouths.push(mo);
+      yield;
     }
 
-    this.buildHazards(m);
-    this.buildVaultParts(m);
-    this.buildBackdrop(m);
+    this.buildHazards(m); yield;
+    this.buildVaultParts(m); yield;
+    for (const f of this.PAINTED[tid] || []) { this[f[0]](f[1]); yield; }
+    this.buildBackdrop(m); yield;
     // Sky Dock sags when a thruster dies: its hull and side pods tip with the deck (they hang from root, not the sky)
     if (this.jets.length && this.backdrop) for (const o of [this.backdrop.hull, ...this.backdrop.pods.map(p => p.g)]) root.add(o);
     // Lights Out: one big lamp high over the arena, with a faint beam of light down to it (see lightArena)
@@ -2770,10 +2806,14 @@ const Render3D = {
       root.add(beam);
     }
     m.gates3d = this.cores.map(c => !!c); // (walls with a 3D gate: the floor doesn't paint their goal band, see Match.drawArena)
-    this.sleds = m.players.map(p => this.makeSled(p));
-    this.buildDisplays(m);
+    this.sleds = [];
+    for (const p of m.players) { this.sleds.push(this.makeSled(p)); yield; }
+    this.buildDisplays(m); yield;
     this.bolts = [];
-    this.prewarm(m, slowly);
+    // (the first frame's work, before the shaders are made: some effects are only set up the first time they're updated)
+    this.paintFloor(m); yield;
+    this.update(m); yield;
+    yield* this.prewarm(m);
   },
 
   // Everything that stands in the field: buoys or beacons, cargo pods, bolt printers, the rotor, lava pools, the
@@ -2969,9 +3009,9 @@ const Render3D = {
   // their shaders and upload their textures the first time they appear: a stutter in the middle of play. So one of
   // each is made now, while the scene is built (under the VS screen), compiled and uploaded, then hidden: the crates,
   // bolts and pods wait in their pools to be used, the skins stay hidden (keeping their shaders alive).
-  prewarm(m, slowly) {
-    const r = this.renderer, made = [];
-    for (const type of m.powerupTypes()) { const cr = this.makeCrate(type); this.crates.push(cr); made.push(cr.g); }
+  * prewarm(m) {
+    const r = this.renderer, gl = r.getContext(), made = [];
+    for (const type of m.powerupTypes()) { const cr = this.makeCrate(type); this.crates.push(cr); made.push(cr.g); yield; }
     for (let k = 0; k < 2; k++) { const o = this.makeBolt(); this.bolts.push(o); made.push(o.g); o.ghost.visible = o.mag.visible = true; made.push(o.ghost, o.mag); }
     if (m.boss) { const j = this.makeJunk(); this.junk.push(j); made.push(j); }
     if (m.boss && m.boss.def.kegs && this.bossParts) { const k = this.makeKeg(); (this.bossParts.kegs = this.bossParts.kegs || []).push(k); made.push(k.g); } // (Rustbeard's)
@@ -2994,32 +3034,75 @@ const Render3D = {
       for (const o of made) o.visible = false;
       this.keepShaders();
     };
-    if (!slowly) { r.render(this.scene, this.camera); done(); return; }
+    if (this.hurry) { r.render(this.scene, this.camera); done(); return; }
     // a few things at a time, picked by layer: a camera that sees only layer WARM, the lights in it from the start
     // (a shader depends on them)
     const cam = this.camera.clone(), L = this.WARM, list = [];
     cam.layers.set(L);
     this.scene.traverse(o => { if (o.isLight) o.layers.enable(L); else if (o.material) list.push(o); });
-    this.warm = { list, cam, done, at: 0, n: 6 };
+    yield* this.compileAhead(list, cam);
+    // the photo surfaces, one at a time
+    const maps = new Set();
+    for (const o of list) for (const mt of [].concat(o.material)) for (const k of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (mt[k] && mt[k].image) maps.add(mt[k]);
+    for (const t of Object.values(this.surfaces || {})) if (t.fresh && t.image) maps.add(t); // (the ones laid on by a shader of ours: triplanar)
+    for (const t of maps) { r.initTexture(t); gl.finish(); yield; } // (finish: so the graphics card's time counts too)
+    for (let at = 0, n = 2; at < list.length;) {
+      const some = list.slice(at, at + n), t = performance.now(), ms = Math.min(this.stepMs, 24);
+      for (const o of some) o.layers.enable(L);
+      r.render(this.scene, cam); gl.finish();
+      for (const o of some) o.layers.disable(L);
+      at += some.length;
+      const d = performance.now() - t; n = d > ms * 0.6 ? Math.max(1, n >> 1) : Math.min(24, n * 2);
+      yield;
+    }
+    done();
+  },
+  // Have the graphics card compile the scene's new shaders in the background, all at the same time, and wait for them
+  // without holding up a single frame. (An arena needs up to 60; one can take half a second on a player's first visit.)
+  // three.js r128 asks each shader for its list of inputs the moment it's made, and that question is what makes the
+  // whole game wait. So they're made once with that answer held back (none), and the materials are then let go of again:
+  // when they're really drawn, three.js finds the finished shaders and asks them properly.
+  * compileAhead(list, cam) {
+    const r = this.renderer, gl = r.getContext(), par = gl.getExtension('KHR_parallel_shader_compile'), real = gl.getProgramParameter;
+    if (!par && !gl.fenceSync) return; // (no way to ask whether they're ready: compiled as they're drawn, a few at a time)
+    const had = new Set(r.info.programs), fresh = [], seen = new Map(), stub = Object.create(this.scene);
+    let some = [];
+    stub.traverse = f => some.forEach(f);
+    const make = () => {
+      r.debug.checkShaderErrors = false;
+      gl.getProgramParameter = (p, q) => q === gl.ACTIVE_UNIFORMS ? 0 : real.call(gl, p, q);
+      try { r.compile(stub, cam); } finally { gl.getProgramParameter = real; r.debug.checkShaderErrors = true; }
+      for (const p of r.info.programs) if (!had.has(p)) {
+        had.add(p); fresh.push(p); p.kept = true; p.usedTimes++; // (kept: see keepShaders)
+        const none = p.getUniforms(), List = none.constructor; let own = null;
+        p.getUniforms = () => own || (this.holding ? none : own = new List(gl, p.program));
+      }
+    };
+    try {
+      for (const o of list) {
+        const how = `${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}|${o.receiveShadow}`, ms = [].concat(o.material);
+        if (ms.every(mt => (seen.get(mt) || '').includes(how + ';'))) continue;
+        for (const mt of ms) seen.set(mt, (seen.get(mt) || '') + how + ';');
+        some.push(o);
+        if (some.length < 3) continue;
+        this.holding = true; try { make(); } finally { this.holding = false; }
+        some = [];
+        yield;
+      }
+      if (some.length) { this.holding = true; try { make(); } finally { this.holding = false; } }
+    } finally { for (const mt of seen.keys()) mt.dispose(); } // (forgets its shader, not its textures; also if the match changes halfway)
+    yield;
+    // (Firefox can't say how far one shader is, only when the card has got through everything it was given so far)
+    const t0 = performance.now(), slow = () => this.hurry || performance.now() - t0 > 12000, sync = !par && fresh.length ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    if (sync) { gl.flush(); while (!slow() && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) yield 'wait'; gl.deleteSync(sync); }
+    for (const p of fresh) {
+      while (par && !slow() && !gl.getProgramParameter(p.program, par.COMPLETION_STATUS_KHR)) yield 'wait';
+      if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) console.error('shader error:', p.name, gl.getProgramInfoLog(p.program));
+      p.getUniforms();
+      yield;
+    }
   },
   WARM: 20,
-  // The next bit of a slow build, about ms long (one shader can take longer): call it each frame under the VS screen
-  // until it says true. Compiling an arena's 60 or so shaders in one go froze the screen for a second or two on slower PCs.
-  warmStep(ms = 10) {
-    const w = this.warm; if (!w) return true;
-    const t0 = performance.now(), L = this.WARM;
-    while (w.at < w.list.length) {
-      const some = w.list.slice(w.at, w.at + w.n), t = performance.now();
-      for (const o of some) o.layers.enable(L);
-      this.renderer.render(this.scene, w.cam);
-      for (const o of some) o.layers.disable(L);
-      w.at += some.length;
-      const d = performance.now() - t; w.n = d > ms * 0.6 ? Math.max(1, w.n >> 1) : Math.min(200, w.n * 2);
-      if (performance.now() - t0 > ms * 0.6) return false;
-    }
-    this.warm = null; w.done();
-    return true;
-  },
   // three.js throws a shader away with the last material that used it, so every arena compiled them all again. Kept,
   // the next arena only compiles what it alone has.
   keepShaders() { for (const p of this.renderer.info.programs) if (!p.kept) { p.kept = true; p.usedTimes++; } },
@@ -4769,7 +4852,7 @@ const Render3D = {
         this.texDone = (this.texDone || 0) + 1;
         if (this.portraitsDue && this.texDone >= this.texAsked) { this.portraitsDue = false; this.makePortraits(); }
       };
-      const t = cache[key] = L.load(`assets/tex/${name}_${kind}_1k.webp`, fin, undefined, fin);
+      const url = `assets/tex/${name}_${kind}_1k.webp`, t = cache[key] = L.load(url, () => this.unpack(t, url, fin), undefined, fin);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(rx, ry);
       t.anisotropy = 4;
@@ -4777,6 +4860,19 @@ const Render3D = {
       return t;
     };
     return { map: load('diff'), normalMap: load('nor_gl') };
+  },
+  // Unpack a downloaded picture off to the side: handed over packed, the game stands still while it's unpacked for the
+  // graphics card (10-20 ms each). Once it's on the card the packed one takes its place again, which is much smaller
+  // (and is what the menu pictures' own renderers and a restored graphics card then use).
+  unpack(t, url, fin) {
+    const img = t.image;
+    t.fresh = true;
+    if (!window.createImageBitmap) { fin(); return; }
+    fetch(url).then(r => r.blob()).then(b => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(bm => {
+      if (bm.width !== img.width) return;
+      t.image = bm; t.flipY = false; t.needsUpdate = true;
+      t.onUpdate = () => { t.onUpdate = null; t.fresh = false; t.image = img; t.flipY = true; bm.close(); };
+    }).catch(() => {}).then(fin);
   },
 
   // Clean spacecraft hull plating, drawn here (the photo metals are all rusty): light grey panels of a few sizes,
