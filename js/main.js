@@ -471,14 +471,14 @@ const game = {
     else this.startVS();
   },
 
-  // The music for what's on screen: the menu track, or the match's (bosses and the neon arena have their own;
-  // cup stages take turns with the two battle tracks, so each arena keeps one; other matches pick one at random).
+  // The music for what's on screen: the menu track, or the match's (ARENA_MUSIC in config.js says which arena
+  // plays what; an arena that isn't in it gets one of the two battle tracks).
   musicFor() {
     const m = this.match;
     if (!m || !['vs', 'play', 'paused'].includes(this.state)) return 'menu';
+    const own = ARENA_MUSIC[m.stage ? m.stage.theme : 'yard'];
+    if (own) return own;
     if (m.boss) return 'boss';
-    if (m.stage && m.stage.neon) return 'neon';
-    if (m.stageNo) return m.stageNo % 2 ? 'battle-1' : 'battle-2';
     return m.music || (m.music = pick(['battle-1', 'battle-2']));
   },
 

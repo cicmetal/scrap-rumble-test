@@ -908,9 +908,10 @@ const Sound = {
   smash(near = 1) { this.play('smash', 1, 1, near) || (this.tone(140, 0.25, 'square', 0.09, -60), this.tone(700, 0.12, 'square', 0.05)); },
 };
 
-// Background music (assets/music, made with Suno on a paid plan; the tracks are menu, battle-1, battle-2, boss and
-// neon). Tracks stream through two <audio> decks routed into Web Audio, so a change of screen crossfades from one
-// deck to the other, and a track loops by crossfading back to its own start just before it ends. The music runs
+// Background music (assets/music, made with Suno on a paid plan; the tracks are menu, battle-1, battle-2, boss,
+// king, machines, chase, scifi and neon). Tracks stream through two <audio> decks routed into Web Audio, so a change
+// of screen crossfades from one deck to the other, and a track loops by crossfading just before it ends, back to its
+// own start or on to the arena's second song (MUSIC_NEXT in config.js). The music runs
 // under the sound effects at the Music slider's volume, and dips under the announcer and while paused.
 const Music = {
   vol: 0.45,   // how loud the music sits under the effects
@@ -956,7 +957,7 @@ const Music = {
     if (!Save.data.musicVol || Save.data.musicMute) want = null;
     if (want !== this.track) { this.track = want; this.start(want); }
     const d = this.current;
-    if (d && d.el.duration && d.el.currentTime > d.el.duration - this.fade - 0.2) this.start(d.track); // loop
+    if (d && d.el.duration && d.el.currentTime > d.el.duration - this.fade - 0.2) this.start(d.track === this.track && MUSIC_NEXT[d.track] || this.track);
     this.duckT = Math.max(0, this.duckT - dt);
     Sound.master.gain.value = Sound.level;
     const k = Save.data.mute || Save.data.musicMute ? 0 : this.vol * Save.data.musicVol * (paused ? 0.4 : 1) * (this.duckT > 0 ? 0.5 : 1);

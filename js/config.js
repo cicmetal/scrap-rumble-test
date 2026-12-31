@@ -414,6 +414,16 @@ const DUEL_STAGE = { name: 'Test Duel', short: 'Duel', theme: 'yard', lives: 10,
 const CAM_STAGE = { name: 'Camera Test', short: 'Camera', theme: 'yard', lives: 10, events: [], sky: [], camTest: true,
   tip: 'Press C (or 1-9, 0) to switch camera angles.' };
 
+// The music of each arena, by theme (musicFor in main.js). MUSIC_NEXT: the track that follows once one has played
+// through; after that the arena's own comes back (Music in engine.js). A track not in it just loops.
+const ARENA_MUSIC = {
+  king: 'king', neon: 'neon',
+  yard: 'machines', lava: 'machines', storm: 'machines', egypt: 'machines', scrap: 'machines', // Rivet, Boomer, Volt, Rusty, Magna
+  jungle: 'chase', ice: 'chase', garden: 'chase', toybox: 'chase', // Tick, Patch, Haru, Spinner
+  space: 'scifi', gold: 'scifi', mirror: 'scifi', // Nova, Nugget, Chrome
+};
+const MUSIC_NEXT = { machines: 'battle-1', chase: 'battle-2', scifi: 'battle-1' };
+
 // Experimental arena: lights out, only neon. The bots' eyes are headlights, bolts glow, pillars are lined with LEDs.
 // Played as a one-off match from the title screen (X).
 const NEON_STAGE = { name: 'Neon Grid', short: 'Neon', theme: 'neon', lives: 10, neon: true,
