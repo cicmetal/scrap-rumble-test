@@ -1386,7 +1386,7 @@ class SkyTrain {
     for (const [a, b] of shuffle(all)) { this.a = a; this.b = b; this.sw = Math.floor(rand(0, 2)); if (this.clear()) return true; }
     return false;
   }
-  clear() { const P = this.path; return this.m.powerups ? this.m.powerups.every(o => P.every(p => Math.hypot(p[0] - o.x, p[1] - o.y) > 52)) : true; }
+  clear() { const P = this.path; if ((this.m.sky || []).some(h => h.near && P.some((p, i) => i % 4 === 0 && h.near(p[0], p[1], 48)))) return false; return this.m.powerups ? this.m.powerups.every(o => P.every(p => Math.hypot(p[0] - o.x, p[1] - o.y) > 52)) : true; }
   blocks() { const P = this.path, r = []; for (let i = 0; i <= 160; i += 12) r.push([P[i][0], P[i][1], 74]); return r; } // (no power-up turns up on the line: see Match.powerupSpot)
   car(k) { return this.d - k * TRAIN.gap - (k ? 6 : 0); } // (how far along car k is; 0: the engine, 1 and 2: the open wagons)
   shown(k) { const c = this.car(k); return c > -TRAIN.out && c < this.path.len + TRAIN.out; }
@@ -1695,7 +1695,7 @@ class SkyCar {
 // hl / hw: half a mirror's width and thickness; near / far / wide: how far each is from the middle of the pair (breathing between near and far; wide in a
 // whirl); turn / whirl: how fast they go round; roam: how far the pair wanders; crack: how many hits; out: seconds the reflections last; gone / mend:
 // seconds the frame's empty, and the shards take to fly back; swell: seconds of a whirl.
-const WALTZ = { hl: 30, hw: 5, near: 64, far: 96, wide: 122, turn: 0.72, whirl: 2.5, roam: 52, crack: 3, out: 7, n: [2, 2, 3], gone: 4.5, mend: 0.9, first: [10, 13], every: [10, 14], warn: 1.1, swell: 3.2 };
+const WALTZ = { hl: 30, hw: 5, near: 64, far: 92, wide: 104, turn: 0.72, whirl: 2.5, roam: 30, crack: 3, out: 7, n: [2, 2, 3], gone: 4.5, mend: 0.9, first: [10, 13], every: [10, 14], warn: 1.1, swell: 3.2 };
 class SkyWaltz {
   constructor(m) {
     Object.assign(this, { m, px: ARENA.CX, py: ARENA.CY, a: rand(0, 6), r: WALTZ.near, w: WALTZ.turn, state: 'waltz', t: rand(...WALTZ.first), dir: 1,
@@ -1796,4 +1796,439 @@ class SkyWaltz {
   }
 }
 
-const SKY = { waltz: SkyWaltz, poles: SkyPoles, car: SkyCar, train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };
+// ---------- the Clockwork Forest: the great clock ----------
+// The brass clock in the floor works. Its hands lie flat on the face; then they shiver and glow (the warning), stand up and TICK round, a jump
+// at a time, steady enough to time your shots by: a hand that catches a bolt mid-jump bats it away, one that's still is a wall to
+// bounce off. After a while it STRIKES: the hands whip round and round while a cuckoo pops up out of the middle three times, and on its last
+// cuckoo it spits out a new bolt. Then the hands lie down again.
+// len: the hands' length (minute, hour); hw: half their width; hub: the boss in the middle; step: how far each jumps per tick (radians); beat: seconds
+// between ticks; jump: how much of that the jump takes; strike: seconds it lasts; turns: how many times round the minute hand goes in it.
+const CLOCK = { len: [134, 90], hw: [6, 7], hub: 18, step: [Math.PI / 6, Math.PI / 24], beat: 0.8, jump: 0.17, first: [3, 5], warn: 1.1, rise: 0.5, tick: [12, 15], chime: 1.2, strike: 2.7, turns: 3, down: 0.5, flat: [4, 6] };
+class SkyClock {
+  constructor(m) { Object.assign(this, { m, x: ARENA.CX, y: ARENA.CY, clear: 178, state: 'flat', t: rand(...CLOCK.first), k: 0, a: [-Math.PI / 2, Math.PI / 6], w: [0, 0], beat: 0, n: 0, base: [0, 0], hit: [0, 0], bird: 0, pops: 0 }); }
+  intro() { this.m.tip('clock', this.x, this.y, 10, 'THE GREAT CLOCK', 'Its hands stand up and tick round, batting bolts away. When it strikes they whirl, and the cuckoo brings a new bolt!', '#ffc458', this.m.countdown + 3.5); }
+  free(b) { return !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0); }
+  update(dt) {
+    const m = this.m, C = CLOCK, S = this.state, was = [...this.a];
+    for (const j of [0, 1]) this.hit[j] = Math.max(0, this.hit[j] - dt * 4);
+    this.bird = Math.max(0, this.bird - dt); this.t -= dt;
+    if (S === 'flat') { if (this.t <= 0) { this.state = 'warn'; this.t = C.warn; m.notice('THE CLOCK WAKES!', '#ffc458'); Sound.fx('charge', 0.6); } }
+    else if (S === 'warn') { if (this.t <= 0) { this.state = 'rise'; this.t = C.rise; Sound.fx('boost', 0.5); } }
+    else if (S === 'rise') { this.k = 1 - Math.max(0, this.t) / C.rise; if (this.t <= 0) { this.state = 'tick'; this.k = 1; this.t = rand(...C.tick); this.beat = C.beat; } }
+    else if (S === 'tick' || S === 'chime') {
+      if ((this.beat -= dt) <= 0) { this.beat += C.beat; this.base = [...this.a]; this.n++; Sound.tone(this.n % 2 ? 1250 : 940, 0.035, 'triangle', 0.035); }
+      const f = Math.min(1, (C.beat - this.beat) / C.jump), e = f * f * (3 - 2 * f); // (a jump, then still till the next tick)
+      if (this.n) for (const j of [0, 1]) this.a[j] = this.base[j] + C.step[j] * e;
+      if (this.t <= 0 && S === 'tick') { this.state = 'chime'; this.t = C.chime; m.notice('IT STRIKES!', '#ffc458'); Sound.count(); }
+      else if (this.t <= 0 && f >= 1) { this.state = 'strike'; this.t = C.strike; this.pops = 0; this.base = [...this.a]; }
+    } else if (S === 'strike') {
+      const f = 1 - Math.max(0, this.t) / C.strike, e = f * f * (3 - 2 * f); // (faster and faster, then slowing)
+      this.a[0] = this.base[0] + e * C.turns * Math.PI * 2; this.a[1] = this.base[1] + e * Math.PI * 2;
+      if (this.pops < 3 && f > 0.12 + this.pops * 0.3) { this.pops++; this.bird = 0.72; Sound.tone(784, 0.13, 'sine', 0.07); m.rings.push({ x: this.x, y: this.y, r: 14, max: 120, color: '#ffe0a0' }); if (this.pops === 3) this.spit(); }
+      if (this.t <= 0) { this.state = 'down'; this.t = C.down; }
+    } else if (S === 'down') { this.k = Math.max(0, this.t / C.down); if (this.t <= 0) { this.state = 'flat'; this.k = 0; this.n = 0; this.a = this.a.map(v => v % (Math.PI * 2)); this.t = rand(...C.flat); } }
+    this.w = this.a.map((v, j) => dt > 0 && Math.abs(v - was[j]) < 1 ? (v - was[j]) / dt : 0);
+    if (this.up()) for (const b of m.balls) if (this.free(b)) this.bat(b);
+  }
+  up() { return this.k > 0.5; }
+  spit() { // the cuckoo's bolt: out between the hands
+    const m = this.m, a = rand(0, Math.PI * 2), b = skyBolt(m, this.x + Math.cos(a) * 32, this.y + Math.sin(a) * 32, a, 99); if (!b) return;
+    m.burst(b.x, b.y, '#ffc458', 14, 200); Sound.launch();
+  }
+  bat(b) {
+    const C = CLOCK, m = this.m, dx = b.x - this.x, dy = b.y - this.y, d = Math.hypot(dx, dy); if (d > C.len[0] + b.r + 4) return;
+    let n = 0;
+    for (const j of [0, 1]) {
+      const a = this.a[j], hl = C.len[j] / 2, sx = -this.w[j] * dy, sy = this.w[j] * dx; // (how fast the hand moves where the bolt is)
+      b.vx -= sx; b.vy -= sy; const touched = turnedBox(b, this.x + Math.cos(a) * hl, this.y + Math.sin(a) * hl, a, hl, C.hw[j]); b.vx += sx; b.vy += sy;
+      if (!touched) continue; n++;
+      if (Math.abs(this.w[j]) > 0.5) this.hit[j] = 1;
+    }
+    if (n > 1) { const r = Math.max(d, 1), v = Math.max(Math.hypot(b.vx, b.vy), CFG.minSpeed); b.vx = dx / r * v; b.vy = dy / r * v; b.x += dx / r * 6; b.y += dy / r * 6; } // (caught between the two: squeezed out, away from the middle)
+    if (n) { const v = Math.hypot(b.vx, b.vy), cap = m.speedCap(); if (v > cap) { b.vx *= cap / v; b.vy *= cap / v; } Sound.wall(v); }
+  }
+  collide(b) {
+    if (!this.up() || !this.free(b)) return;
+    if (this.m.bounceCircle(b, this.x, this.y, CLOCK.hub, 1) !== null) Sound.wall(Math.hypot(b.vx, b.vy));
+    this.bat(b);
+  }
+  glow() { const t = this.m.time; return this.state === 'warn' ? 0.5 + 0.5 * Math.sin(t * 14) : this.state === 'chime' ? 0.5 + 0.5 * Math.sin(t * 20) : this.state === 'strike' ? 0.8 : 0; }
+  draw(ctx, solid) {
+    const { x, y } = this, C = CLOCK, g = this.glow();
+    if (g > 0.02) { ctx.strokeStyle = `rgba(255,206,110,${0.8 * g})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, C.len[0] + 12, 0, Math.PI * 2); ctx.stroke(); }
+    if (this.state === 'tick' && this.n) { // where the minute hand jumps next: that slice of the face lights up as the tick nears
+      const f = clamp(1 - this.beat / (C.beat - C.jump), 0, 1), a = this.a[0]; ctx.fillStyle = `rgba(255,206,110,${0.2 * f})`; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, C.len[0], a, a + C.step[0]); ctx.closePath(); ctx.fill();
+    }
+    if (!solid) return;
+    for (const j of [0, 1]) { ctx.strokeStyle = this.up() ? '#ffc458' : '#a87a3a'; ctx.lineWidth = C.hw[j] * 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(this.a[j]) * C.len[j], y + Math.sin(this.a[j]) * C.len[j]); ctx.stroke(); }
+    ctx.fillStyle = '#ffc458'; ctx.beginPath(); ctx.arc(x, y, C.hub, 0, Math.PI * 2); ctx.fill();
+  }
+  build3d(R) {
+    if (!R.models.clockwood) return null;
+    const own = n => R.rideSurface(R.modelPiece('clockwood', n)), g = new THREE.Group(); at3(g, this.x, this.y); R.root.add(g);
+    const hands = ['CkBigM', 'CkBigH'].map(n => { const h = new THREE.Group(), o = own(n), mats = []; o.traverse(q => { if (q.isMesh) { q.castShadow = true; if (q.material.name === 'CkBrass' || q.material.name === 'CkCoral') { q.material = q.material.clone(); q.material.emissive = new THREE.Color('#ff9a20'); q.material.emissiveIntensity = 0; mats.push(q.material); } } }); h.add(o); g.add(h); return { h, mats }; });
+    const hub = own('CkHub'); g.add(hub); const pop = new THREE.Group(), bird = R.modelPiece('clockwood', 'CkCuckoo'), cap = own('CkHubCap'), spring = own('CkSpring'); pop.add(bird, cap); g.add(pop, spring);
+    const halo = R.halo('#ffb84a', 260); halo.position.y = 40; g.add(halo);
+    return { g, hands, hub, pop, bird, cap, spring, halo };
+  }
+  place3d(R, p) {
+    if (!p) return; const t = this.m.time, k = this.k, e = k * k * (3 - 2 * k), gl = this.glow();
+    p.hands.forEach((h, j) => {
+      h.h.position.y = -15 + 17 * e + (j ? 0 : 1.5) + (this.state === 'warn' ? 1.6 * Math.abs(Math.sin(t * 24 + j)) : 0);
+      const wob = this.state === 'tick' || this.state === 'chime' ? 0.035 * Math.exp(-7 * (CLOCK.beat - this.beat - CLOCK.jump)) * Math.sin(60 * (CLOCK.beat - this.beat)) * (CLOCK.beat - this.beat > CLOCK.jump ? 1 : 0) : 0; // (it quivers as it stops)
+      h.h.rotation.y = Math.PI / 2 - (this.a[j] + wob); for (const m of h.mats) m.emissiveIntensity = 0.55 * gl + 0.5 * this.hit[j];
+    });
+    p.hub.position.y = -12 + 12 * e;
+    const u = this.bird > 0 ? 1 - this.bird / 0.72 : 1, up = this.bird > 0 ? Math.min(1, u * 6) * (u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1) + 0.18 * Math.sin(u * 26) * Math.exp(-u * 5) : 0;
+    p.pop.position.y = p.hub.position.y + 28 + 46 * up; p.bird.visible = up > 0.03; p.bird.position.y = -30; p.cap.position.set(0, -44 * up, -19 * Math.min(1, up * 2)); p.cap.rotation.x = -1.75 * Math.min(1, up * 2); // (the lid flips open behind it)
+    p.pop.rotation.y = 0.25 * Math.sin(t * 3); p.bird.rotation.x = 0.3 * Math.sin(u * 20) * (up > 0.2 ? 1 : 0);
+    p.spring.visible = up > 0.03; p.spring.position.y = p.hub.position.y + 16; p.spring.scale.y = 100 * Math.max(0.01, 0.5 * up);
+    p.halo.material.opacity = 0.55 * gl; p.halo.scale.setScalar(240 + 90 * gl);
+  }
+}
+
+// ---------- the home arenas' second pieces: each plays out away from the middle, between the goals and the centrepiece ----------
+const skyFree = b => !b.held && !b.grab && b.scoring === -1 && !(b.inWell > 0) && !(b.frozenT > 0);
+
+// ---------- Blossom Castle: the petal stream ----------
+// Now and then a wind gets up out of one corner (a pink ribbon shows on the floor where it will blow: the warning) and a stream of petals
+// flows past one goal and curls in toward the next. A bolt that gets into it is swept along with the petals and let go at the end of it.
+// It only steers, it never speeds a bolt up. w: half its width; turn: how hard it steers (radians/s).
+const STREAM = { first: [8, 11], every: [5, 8], warn: 1.5, blow: [7, 9], fade: 0.9, w: 46, turn: 8.5, n: 120, tall: 40 };
+const streamPaths = [];
+function streamPath(q) { // q: 0-7, the corner it starts from and which way round it goes: [x, y, direction] in 48 steps
+  if (streamPaths[q]) return streamPaths[q];
+  const P = [[-287, -287], [-150, -190], [110, -290], [235, -85]], a = (q >> 1) * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), out = [];
+  for (let i = 0; i <= 48; i++) {
+    const t = i / 48, u = 1 - t, f = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; let x = 0, y = 0; P.forEach((p, k) => { x += f[k] * p[0]; y += f[k] * p[1]; });
+    if (q & 1) [x, y] = [y, x]; // (the other way round)
+    out.push([ARENA.CX + x * c - y * s, ARENA.CY + x * s + y * c, 0]);
+  }
+  out.forEach((p, i) => { const A = out[Math.max(0, i - 1)], B = out[Math.min(48, i + 1)]; p[2] = Math.atan2(B[1] - A[1], B[0] - A[0]); });
+  return streamPaths[q] = out;
+}
+class SkyStream {
+  constructor(m) { Object.assign(this, { m, state: 'calm', t: rand(...STREAM.first), q: Math.floor(rand(0, 8)), k: 0 }); }
+  get path() { return streamPath(this.q); }
+  update(dt) {
+    const m = this.m, T = STREAM, S = this.state; this.t -= dt;
+    if (S === 'calm') {
+      if (this.t > 0 || m.endTimer > 0) return;
+      this.q = (this.q + 1 + Math.floor(rand(0, 7))) % 8; this.state = 'warn'; this.t = T.warn; const p = this.path[24];
+      m.tip('stream', p[0], p[1], 10, 'PETAL STREAM', 'Bolts that get into it are swept along with the petals, toward the next goal.', '#ff8fc0'); Sound.fx('boost', 0.5);
+    } else if (S === 'warn') { this.k = 0.3 * (1 - this.t / T.warn); if (this.t <= 0) { this.state = 'blow'; this.t = rand(...T.blow); } }
+    else if (S === 'blow') { this.k = Math.min(1, this.k + dt * 2); if (this.t <= 0) { this.state = 'fade'; this.t = T.fade; } }
+    else { this.k = Math.max(0, this.t / T.fade); if (this.t <= 0) { this.state = 'calm'; this.k = 0; this.t = rand(...T.every); } }
+  }
+  floor(b, dt) {
+    if (this.state !== 'blow' || !skyFree(b) || this.m.sky.some(h => h instanceof SkyLove && h.state === 'tied' && (h.a === b || h.b === b))) return false; // (two in love go their own way)
+    const P = this.path; let best = 1e9, j = 0; for (let i = 0; i <= 48; i++) { const d = (P[i][0] - b.x) ** 2 + (P[i][1] - b.y) ** 2; if (d < best) { best = d; j = i; } }
+    const d = Math.sqrt(best), T = STREAM; if (d > T.w || j < 2 || j > 45) return false;
+    const [x, y, r] = P[j], off = (b.x - x) * -Math.sin(r) + (b.y - y) * Math.cos(r), to = r - clamp(off / T.w, -1, 1) * 0.7; // (along it, and in toward its middle)
+    const a = Math.atan2(b.vy, b.vx), e = Math.atan2(Math.sin(to - a), Math.cos(to - a)), g = T.turn * this.k * Math.min(1, (T.w - d) / 14 + 0.25) * dt, na = a + clamp(e, -g, g), v = Math.hypot(b.vx, b.vy);
+    b.vx = Math.cos(na) * v; b.vy = Math.sin(na) * v; b.curve = null; b.spin = 0;
+    return true;
+  }
+  draw(ctx) {
+    if (this.k <= 0.01) return; const P = this.path, t = this.m.time, k = this.k, warn = this.state === 'warn', w = STREAM.w;
+    const line = off => { ctx.beginPath(); P.forEach(([x, y, r], i) => { const o = off * Math.min(1, 0.45 + i / 12), X = x - Math.sin(r) * o, Y = y + Math.cos(r) * o; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); }); ctx.stroke(); };
+    ctx.lineCap = 'round'; ctx.strokeStyle = `rgba(255,120,180,${warn ? 0.16 + 0.12 * Math.sin(t * 12) : 0.2 * k})`; ctx.lineWidth = w * 1.7; line(0);
+    ctx.setLineDash([46, 60]); ctx.lineWidth = 4;
+    for (let j = -2; j <= 2; j++) { ctx.lineDashOffset = -t * (230 + 30 * Math.abs(j)) + j * 37; ctx.strokeStyle = `rgba(255,${j % 2 ? 236 : 190},${j % 2 ? 246 : 222},${(warn ? 0.6 : 0.75) * Math.max(0.4, k)})`; line(j * w * 0.38); }
+    ctx.setLineDash([]); ctx.lineCap = 'butt';
+  }
+  build3d(R) { // the petals: one draw for all of them
+    const n = STREAM.n, V = [], I = []; for (let i = 0; i <= 4; i++) for (let j = -1; j <= 1; j++) { const f = i / 4, w = 3.6 * Math.sin(Math.PI * Math.min(0.97, 0.08 + f * 0.86)) ** 0.7; V.push(j * w, 1.6 * j * j + 2.2 * (f - 0.5) ** 2 * 4, (f - 0.5) * 10 - (i === 4 && !j ? 1.6 : 0)); }
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { const a = i * 3 + j; I.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setIndex(I); g.computeVertexNormals();
+    const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, side: THREE.DoubleSide, emissive: '#ff5f9c', emissiveIntensity: 0.22 }), n); im.userData.ownGeo = true; im.frustumCulled = false; im.castShadow = true;
+    const C = ['#ff5c9e', '#ff8fbf', '#ffe2ee', '#f23f86'].map(c => new THREE.Color(c)); for (let k = 0; k < n; k++) im.setColorAt(k, C[k % 4]);
+    im.visible = false; R.root.add(im); return { im, o: new THREE.Object3D() };
+  }
+  place3d(R, p) {
+    const on = this.k > 0.01; p.im.visible = on; if (!on) return; const P = this.path, t = this.m.time, T = STREAM, O = p.o;
+    for (let k = 0; k < T.n; k++) {
+      const u = hash(k * 3 + 1), v = hash(k * 7 + 2), w = hash(k * 11 + 3), f = (u + t * (0.3 + 0.13 * v)) % 1, q = f * 48, i = Math.min(47, Math.floor(q)), e = q - i, A = P[i], B = P[i + 1], r = A[2];
+      const tw = t * (2.2 + 2 * w) + u * 40, wide = T.w * (0.45 + 0.55 * Math.min(1, f * 4)) * (0.35 + 0.65 * v), off = Math.sin(tw) * wide, x = A[0] + (B[0] - A[0]) * e - Math.sin(r) * off, y = A[1] + (B[1] - A[1]) * e + Math.cos(r) * off;
+      at3(O, x, y, 5 + T.tall * Math.sin(Math.PI * Math.min(1, 0.12 + f)) * (0.25 + 0.75 * w) * (0.6 + 0.4 * Math.cos(tw)));
+      O.rotation.set(t * (3 + 3 * v) + u * 9, -r + Math.PI / 2 + Math.sin(tw), t * (2 + 3 * w) + v * 9);
+      O.scale.setScalar(k / T.n < this.k ? (1.25 + 0.85 * w) * Math.min(1, f * 9, (1 - f) * 7) * Math.min(1, this.k * 2.5) : 0.0001); O.updateMatrix(); p.im.setMatrixAt(k, O.matrix);
+    }
+    p.im.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// ---------- the Giant Toy Box: the dominoes ----------
+// A curved row of dominoes pops up, one after another, in front of one of the corner drums the train isn't using. They're light: a bolt goes right through,
+// but the first one it touches topples, and the next, and the next... and the golden one at the end slaps the floor and kicks out a new bolt at somebody's goal,
+// in the name of whoever started it (if there's room on the field). Left alone long enough they topple by themselves. Then they fold away and the row comes back in another corner.
+// r: how far from the middle; gap: radians from one to the next; hl / hw: half a domino's width and thickness; next: how far over one is when it hits the next.
+const DOMINO = { n: 11, r: 212, gap: 0.128, hl: 15, hw: 4.5, first: [6, 8], every: [4, 7], set: 1.5, stand: [13, 16], next: 0.5, lie: 1.3, fold: 0.5 };
+class SkyDominoes {
+  constructor(m) { Object.assign(this, { m, state: 'away', t: rand(...DOMINO.first), c: Math.floor(rand(0, 4)), by: -1, row: Array.from({ length: DOMINO.n }, () => ({ s: 0, a: 0, w: 0, d: 0 })) }); }
+  at(k, c = this.c) { const a = Math.PI / 4 + c * Math.PI / 2 + (k - (DOMINO.n - 1) / 2) * DOMINO.gap; return [ARENA.CX + Math.cos(a) * DOMINO.r, ARENA.CY + Math.sin(a) * DOMINO.r, a]; }
+  near(x, y, d) { return this.state !== 'away' && this.row.some((_, k) => { const p = this.at(k); return Math.hypot(p[0] - x, p[1] - y) < d; }); } // (see SkyTrain.clear: the line never runs through them)
+  blocks() { return this.state === 'away' ? [] : [0, 2, 5, 8, 10].map(k => { const p = this.at(k); return [p[0], p[1], 72]; }); }
+  spot() {
+    const m = this.m, train = m.sky.find(h => h instanceof SkyTrain), P = train ? train.path : [];
+    for (const c of shuffle([0, 1, 2, 3].filter(c => c !== this.c))) {
+      const L = this.row.map((_, k) => this.at(k, c));
+      if (L.some(p => m.powerups.some(o => Math.hypot(o.x - p[0], o.y - p[1]) < 56)) || P.some((q, i) => i % 4 === 0 && L.some(p => Math.hypot(q[0] - p[0], q[1] - p[1]) < 48))) continue;
+      this.c = c; return true;
+    }
+    return false;
+  }
+  tip(k, d, by = -1) { // topple number k, toward d
+    const o = this.row[k]; if (!o || o.d || o.s < 0.9) return false;
+    o.d = d; o.w = 2.2; if (by >= 0) this.by = by; Sound.tone(620 + 60 * ((k * 3) % 11), 0.05, 'triangle', 0.045); return true;
+  }
+  slap(k, d) { // the last one is down
+    const m = this.m, [x, y, a] = this.at(k), px = x - Math.sin(a) * d * 30, py = y + Math.cos(a) * d * 30, alive = m.alivePlayers(), rivals = alive.filter(p => p.k !== this.by), p = rivals.length ? pick(rivals) : null;
+    const [gx, gy] = p ? toWorld(p.i, rand(CFG.corner + 60, ARENA.S - CFG.corner - 60), 0) : [ARENA.CX, ARENA.CY], b = skyBolt(m, px, py, Math.atan2(gy - py, gx - px), 99, 0.75);
+    m.burst(px, py, '#ffd24a', 20, 260); m.rings.push({ x: px, y: py, r: 10, max: 90, color: '#ffe08a' }); Sound.fx('land', 0.7);
+    if (b) { const q = m.players.find(o => o.k === this.by); if (q && q.alive) b.owner = q.k; Sound.launch(); }
+  }
+  update(dt) {
+    const m = this.m, D = DOMINO, S = this.state; this.t -= dt;
+    if (S === 'away') {
+      if (this.t > 0 || m.endTimer > 0) return; if (!this.spot()) { this.t = 0.8; return; }
+      this.state = 'set'; this.t = D.set; this.by = -1; this.row.forEach(o => Object.assign(o, { s: 0, a: 0, w: 0, d: 0 })); const p = this.at(5);
+      m.tip('domino', p[0], p[1], 10, 'DOMINOES', 'Touch one and the whole row topples. The last one kicks out a new bolt!', '#ffc83c'); return;
+    }
+    if (S === 'set' || S === 'stand') this.row.forEach((o, k) => { const was = o.s; if (o.s < 1) { o.s = clamp((D.set - (S === 'set' ? this.t : 0) - k * 0.1) / 0.3, o.s, 1); if (o.s >= 1 && was < 1) Sound.tone(420 + k * 45, 0.03, 'triangle', 0.03); } });
+    this.row.forEach((o, k) => { // falling
+      if (!o.d) return; const n = this.row[k + o.d], end = !n, meet = n && n.d === -o.d, top = end ? Math.PI / 2 : meet ? 0.62 : 1.26; if (o.a >= top) return;
+      const was = o.a; o.w += 34 * (0.25 + Math.sin(o.a)) * dt; o.a = Math.min(top, o.a + o.w * dt);
+      if (was < D.next && o.a >= D.next && n) this.tip(k + o.d, o.d);
+      if (end && o.a >= top) this.slap(k, o.d);
+    });
+    if (S === 'set') { if (this.t <= 0) { this.state = 'stand'; this.t = rand(...D.stand); } }
+    else if (S === 'stand') {
+      const moving = this.row.some((o, k) => o.d && o.a < 0.6);
+      if (this.row.every(o => o.d) && !moving) { this.state = 'lie'; this.t = D.lie; }
+      else if (this.t <= 0 && !moving) { const k = this.row.findIndex(o => !o.d); this.tip(k, 1); }
+    } else if (S === 'lie') { if (this.t <= 0) { this.state = 'fold'; this.t = D.fold; } }
+    else if (S === 'fold') { const s = Math.max(0, this.t / D.fold); for (const o of this.row) o.s = s; if (this.t <= 0) { this.state = 'away'; this.t = rand(...D.every); } }
+  }
+  collide(b) {
+    if ((this.state !== 'stand' && this.state !== 'set') || !skyFree(b) || b.fake) return; const D = DOMINO, dx = b.x - ARENA.CX, dy = b.y - ARENA.CY; if (Math.abs(Math.hypot(dx, dy) - D.r) > D.hl + b.r) return;
+    for (let k = 0; k < D.n; k++) {
+      const o = this.row[k]; if (o.d || o.s < 0.9) continue; const [x, y, a] = this.at(k), ex = b.x - x, ey = b.y - y, u = ex * Math.cos(a) + ey * Math.sin(a), w = ey * Math.cos(a) - ex * Math.sin(a);
+      if (Math.hypot(u - clamp(u, -D.hl, D.hl), w - clamp(w, -D.hw, D.hw)) >= b.r) continue;
+      const vt = b.vy * Math.cos(a) - b.vx * Math.sin(a); this.tip(k, Math.abs(vt) > 60 ? Math.sign(vt) : w > 0 ? -1 : 1, b.owner); this.m.burst(x, y, '#ffffff', 6, 120); return;
+    }
+  }
+  draw(ctx, solid) {
+    if (this.state === 'away') return; const t = this.m.time, [x0, y0, a0] = this.at(0), a1 = this.at(DOMINO.n - 1)[2], warn = this.state === 'set' || (this.state === 'stand' && this.t < 1.5);
+    ctx.strokeStyle = `rgba(255,200,60,${warn ? 0.4 + 0.25 * Math.sin(t * 14) : 0.2})`; ctx.lineWidth = 34; ctx.beginPath(); ctx.arc(ARENA.CX, ARENA.CY, DOMINO.r, a0 - 0.05, a1 + 0.05); ctx.stroke();
+    if (solid) this.row.forEach((o, k) => { const [x, y, a] = this.at(k); ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.globalAlpha = o.s * (o.d ? 0.4 : 1); ctx.fillStyle = k % 10 ? '#d8303e' : '#ffc62e'; ctx.fillRect(-DOMINO.hl, -DOMINO.hw, DOMINO.hl * 2, DOMINO.hw * 2); ctx.restore(); });
+  }
+  build3d(R) {
+    if (!R.models.toybox) return null;
+    return this.row.map((_, k) => { const g = new THREE.Group(), lean = new THREE.Group(), o = R.rideSurface(R.modelPiece('toybox', k % 10 ? 'TbDomino' + (k * 2) % 5 : 'TbDominoG')); o.traverse(q => { if (q.isMesh) q.castShadow = true; }); lean.add(o); g.add(lean); g.visible = false; R.root.add(g); return { g, lean, o }; });
+  }
+  place3d(R, p) {
+    if (!p) return; const t = this.m.time, D = DOMINO, near = this.state === 'stand' && this.t < 1.5;
+    p.forEach((q, k) => {
+      const o = this.row[k]; q.g.visible = this.state !== 'away' && o.s > 0.01; if (!q.g.visible) return; const [x, y, a] = this.at(k), up = this.state === 'fold' ? 0 : (1 - o.s) * 60;
+      at3(q.g, x, y, up); q.g.rotation.y = -a; q.g.scale.setScalar(this.state === 'fold' ? o.s : Math.min(1, 0.4 + o.s * 0.6));
+      q.lean.position.z = o.d * D.hw; q.o.position.z = -o.d * D.hw; q.lean.rotation.x = o.d * o.a + (near && !o.d ? 0.06 * Math.sin(t * 30 + k) : 0);
+    });
+  }
+}
+
+// ---------- the Magnet Yard: the corner magnets ----------
+// The four corner drums are electromagnets. Now and then one is switched on: its copper glows, scrap from behind it flies up and sticks to it, and the bolts near it curve in
+// and stick to its rim too. Then the current's cut: the scrap drops off and the bolts are flung back out across the yard, each still its hitter's.
+// reach: how far from its rim it pulls; pull: how hard (it only steers a bolt); on: seconds it's on, at most; hold: how long after the first bolt sticks; fan: how wide they fly out; bits: scrap.
+const DRUMS = { first: [5, 7], every: [5, 8], warn: 1.3, on: 5, hold: 1.5, reach: 150, pull: 2300, fan: 0.5, sling: 1.15, max: 3, bits: 12 };
+class SkyDrums {
+  constructor(m) { Object.assign(this, { m, state: 'off', t: rand(...DRUMS.first), q: Math.floor(rand(0, 4)), k: 0, gone: 9, held: 0, jolt: 0, rides: [] }); }
+  get drum() { return this.m.pillars[this.q]; }
+  update(dt) {
+    const m = this.m, D = DRUMS, S = this.state; this.t -= dt; this.gone += dt; this.jolt = Math.max(0, this.jolt - dt * 4);
+    this.k += ((S === 'on' ? 1 : S === 'warn' ? 0.45 : 0) - this.k) * Math.min(1, dt * (S === 'off' ? 9 : 4));
+    if (S === 'off' && this.t <= 0 && !(m.endTimer > 0)) {
+      this.q = (this.q + 1 + Math.floor(rand(0, 3))) % 4; this.state = 'warn'; this.t = D.warn; this.held = 0; const d = this.drum;
+      m.tip('drums', d.x - d.sx * 120, d.y - d.sy * 120, 10, 'THE CORNER MAGNETS', 'One is switched on: bolts near it stick to it. Switched off, it flings them back out!', '#ffb060'); Sound.fx('charge', 0.6);
+    } else if (S === 'warn' && this.t <= 0) { this.state = 'on'; this.t = D.on; Sound.fx('zap', 0.5); }
+    else if (S === 'on' && (this.t <= 0 || m.endTimer > 0)) this.cut();
+    const front = Math.atan2(-this.drum.sy, -this.drum.sx), slot = (2 * CFG.ballRadius + 4) / (CFG.pillar + CFG.ballRadius), line = [...this.rides].sort((p, q) => angDiff(p.a, front) - angDiff(q.a, front)); line.forEach((r, i) => { const e = angDiff(front + (i - (line.length - 1) / 2) * slot, r.a); r.a += clamp(e, -2.2 * dt, 2.2 * dt); }); // (they slide together at its front, clear of the sleds)
+    for (let n = this.rides.length - 1; n >= 0; n--) { // the bolts on its rim
+      const r = this.rides[n], b = r.b; if (!m.balls.includes(b) || !b.grab) { this.rides.splice(n, 1); continue; }
+      const d = this.drum, R = CFG.pillar + b.r; r.t += dt; b.x = d.x + Math.cos(r.a) * R; b.y = d.y + Math.sin(r.a) * R; b.rot += dt * 1.5; b.trail.length = 0;
+    }
+  }
+  cut() {
+    const m = this.m, D = DRUMS, d = this.drum, mid = Math.atan2(-d.sy, -d.sx); this.state = 'off'; this.t = rand(...D.every); this.gone = 0; this.jolt = 1;
+    for (const r of this.rides) {
+      const b = r.b; if (!b.grab) continue; const a = mid + clamp(angDiff(r.a, mid) * 0.75, -D.fan, D.fan), v = clamp(r.v * D.sling, CFG.minSpeed, Math.max(r.v, m.speedCap()));
+      b.grab = null; b.ignore = -1; b.curve = null; b.pol = 0; b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v; b.x += Math.cos(r.a) * 2; b.y += Math.sin(r.a) * 2; m.burst(b.x, b.y, '#ffc890', 12, 260);
+    }
+    if (this.rides.length) Sound.fx('cannon', 0.5); else Sound.fx('land', 0.4); this.rides = [];
+  }
+  can(b) { return this.state === 'on' && skyFree(b) && !b.fake && !(b.heavy > 0) && !b.carry; }
+  floor(b, dt) { // it curves in toward the drum
+    if (!this.can(b) || this.rides.length >= DRUMS.max) return false; const d = this.drum, ex = d.x - b.x, ey = d.y - b.y, l = Math.hypot(ex, ey), f = 1 - (l - CFG.pillar) / DRUMS.reach; if (f <= 0) return false;
+    const g = DRUMS.pull * (0.25 + 0.75 * f) * dt / l; b.vx += ex * g; b.vy += ey * g; b.curve = null; return true;
+  }
+  collide(b) {
+    if (!this.can(b) || this.rides.length >= DRUMS.max) return; const d = this.drum, dx = b.x - d.x, dy = b.y - d.y; if (Math.hypot(dx, dy) > CFG.pillar + b.r + 4) return;
+    const gap = (2 * b.r + 3) / (CFG.pillar + b.r), a = Math.atan2(dy, dx), free = x => this.rides.every(r => Math.abs(angDiff(r.a, x)) >= gap); let at = a;
+    for (let e = 0; e < 1.2; e += 0.04) { if (free(a + e)) { at = a + e; break; } if (free(a - e)) { at = a - e; break; } }
+    this.rides.push({ b, a: at, t: 0, v: Math.max(CFG.minSpeed, Math.hypot(b.vx, b.vy)) }); Object.assign(b, { grab: { ride: 1, h: 0 }, curve: null, spin: 0 });
+    if (!this.held++) this.t = Math.min(this.t, DRUMS.hold); this.jolt = Math.max(this.jolt, 0.5); Sound.fx('land', 0.4); this.m.burst(b.x, b.y, '#ffc890', 6, 130);
+  }
+  draw(ctx) { // field lines drawing in to it over the floor, in its half's colour
+    if (this.k < 0.03) return; const d = this.drum, t = this.m.time, k = this.k, R = CFG.pillar, mid = Math.atan2(-d.sy, -d.sx), c = d.sx < 0 ? '255,120,96' : '110,184,255';
+    for (let q = 0; q < 4; q++) { const f = 1 - (t * 0.8 + q / 4) % 1; ctx.strokeStyle = `rgba(${c},${0.9 * k * Math.sin(Math.PI * Math.min(1, f * 1.1 + 0.02)) ** 0.7})`; ctx.lineWidth = 4 + 4 * (1 - f); ctx.beginPath(); ctx.arc(d.x, d.y, R + 8 + DRUMS.reach * f * 0.85, mid - 0.95, mid + 0.95); ctx.stroke(); }
+    const g = ctx.createRadialGradient(d.x, d.y, R, d.x, d.y, R + 70); g.addColorStop(0, `rgba(255,150,60,${0.5 * k})`); g.addColorStop(1, 'rgba(255,150,60,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(d.x, d.y, R + 70, 0, Math.PI * 2); ctx.fill();
+  }
+  build3d(R) {
+    if (!R.models.magyard) return null; const g = new THREE.Group(), hot = new THREE.MeshBasicMaterial({ color: '#ff8a30', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const coil = new THREE.InstancedMesh(new THREE.TorusGeometry(107.5, 4.4, 8, 72).rotateX(Math.PI / 2), hot, 6), M = new THREE.Matrix4(); coil.userData.ownGeo = true; coil.frustumCulled = false; for (let k = 0; k < 6; k++) coil.setMatrixAt(k, M.makeTranslation(0, 39 + k * 6.8, 0)); // (over the drum's own windings)
+    const top = new THREE.Mesh(new THREE.TorusGeometry(62, 3.4, 8, 56).rotateX(Math.PI / 2), hot); top.position.y = 102.5; g.add(coil, top); const halo = R.halo('#ff9a40', 420); halo.position.y = 80; g.add(halo); g.visible = false; R.root.add(g);
+    const bits = Array.from({ length: DRUMS.bits }, (_, k) => { const o = R.rideSurface(R.modelPiece('magyard', 'MgBit' + k % 6)), s = new THREE.Group(); o.scale.multiplyScalar(k % 6 === 2 ? 0.34 : 0.72); o.traverse(q => { if (q.isMesh) q.castShadow = true; }); s.add(o); s.visible = false; R.root.add(s); return s; });
+    return { g, hot, halo, bits };
+  }
+  place3d(R, p) {
+    if (!p) return; const d = this.drum, t = this.m.time, k = this.k, X = d.x - ARENA.CX, Z = d.y - ARENA.CY, on = this.state === 'on', out = Math.atan2(d.sy, d.sx);
+    p.g.visible = k > 0.02; if (p.g.visible) { p.g.position.set(X, 0, Z); p.hot.opacity = k * (0.72 + 0.16 * Math.sin(t * 24)); p.halo.material.opacity = 0.34 * k + 0.3 * this.jolt; }
+    p.bits.forEach((s, j) => { // scrap from behind the drum: up onto it, then off again
+      const up = on ? clamp((DRUMS.on - this.t - j * 0.07) / 0.45, 0, 1) : 0, off = this.state === 'off' ? this.gone - j * 0.015 : 9, seen = on ? up > 0 : off < 0.75; s.visible = seen; if (!seen) return;
+      const u = hash(j * 7 + this.q * 3 + 1), v = hash(j * 5 + this.q * 11 + 2), a = out + (j / (DRUMS.bits - 1) - 0.5) * 4.4, flat = j % 2, e = on ? 1 - (1 - up) ** 2 : 1 - Math.min(1, off / 0.75), r = (flat ? 58 + 34 * u : 124) + (1 - e) * (130 + 70 * u), h = flat ? 114 : 42 + 44 * v; // (half of it on top)
+      s.position.set(X + Math.cos(a) * r, on ? h * e - 40 * (1 - e) + 60 * Math.sin(Math.PI * e) : h + 90 * off * u - 330 * off * off, Z + Math.sin(a) * r);
+      const w = on && up >= 1 ? 0.06 * Math.sin(t * 40 + j) : (1 - e) * 7; s.rotation.set(u * 6 + w, v * 6 + w, u * 3); s.scale.setScalar(on ? Math.min(1, up * 3) : Math.min(1, e * 3));
+    });
+  }
+}
+
+// ---------- the Hall of Mirrors: the piano keys ----------
+// The grand piano plays the waltz, and a curved row of its keys opens up in the dance floor before one of the corners, well away from every goal. They lie flat: bolts roll
+// over them, and every key one touches sinks, sounds its note and stays lit in the colour of whoever hit that bolt (gold: nobody's). Once the whole row is lit (or after a while)
+// a run goes along it, each key kicking up in turn and flicking the bolt on it back toward the middle. If the row was full, that's the finale: its last key throws out
+// a new bolt for whoever lit the most of it. Then the row folds away and opens before another corner.
+// n: white keys; gap: radians from one to the next; in / out: where a key begins and ends, from the middle (it hinges at the outer end); play: seconds before the run comes
+// anyway; run: how long it takes; lift: how high a key kicks (radians); wide: how many are up at once.
+const PIANO = { n: 10, gap: 0.08, in: 200, out: 264, first: [3, 4], every: [8, 11], open: 1, play: 18, warn: 1, run: 0.9, wide: 3, lift: 0.5 };
+const PIANO_BLACK = [0, 1, 3, 4, 5, 7, 8]; // (the white keys with a black one after them)
+class SkyPiano {
+  constructor(m) { Object.assign(this, { m, state: 'away', t: rand(...PIANO.first), q: Math.floor(rand(0, 4)), k: 0, full: false, best: -1, dir: 1, hit: [], keys: Array.from({ length: PIANO.n }, () => ({ down: 0, p: 0, lit: 0, on: 0, own: -1 })) }); }
+  mid(q = this.q) { return (q + 0.5) * Math.PI / 2; }
+  at(j, r = 232, q = this.q) { const a = this.mid(q) + (j - (PIANO.n - 1) / 2) * PIANO.gap; return [ARENA.CX + Math.cos(a) * r, ARENA.CY + Math.sin(a) * r, a]; }
+  blocks() { return this.state === 'away' ? [] : [0, 3, 6, 9].map(j => [...this.at(j).slice(0, 2), 82]); }
+  over(b) { const dx = b.x - ARENA.CX, dy = b.y - ARENA.CY, r = Math.hypot(dx, dy); if (r < PIANO.in - 4 || r > PIANO.out + 4) return -1; const j = Math.round(angDiff(Math.atan2(dy, dx), this.mid()) / PIANO.gap + (PIANO.n - 1) / 2); return j >= 0 && j < PIANO.n ? j : -1; }
+  order(j) { return this.dir > 0 ? j : PIANO.n - 1 - j; }
+  kick(j) { return this.state === 'run' ? Math.sin(Math.PI * clamp(((1 - this.t / PIANO.run) * (PIANO.n + PIANO.wide) - this.order(j)) / PIANO.wide, 0, 1)) : 0; } // (how far up a key is in the run: 0-1)
+  note(j, v) { const s = [0, 2, 4, 5, 7, 9, 11]; Sound.tone(261.6 * 2 ** ((s[j % 7] + 12 * Math.floor(j / 7)) / 12), 0.32, 'triangle', v); }
+  update(dt) {
+    const m = this.m, P = PIANO, S = this.state; this.t -= dt;
+    if (S === 'away') {
+      if (this.t > 0 || m.endTimer > 0) return; const q = shuffle([0, 1, 2, 3].filter(q => q !== this.q)).find(q => [0, 2, 4, 5, 7, 9].every(j => { const [x, y] = this.at(j, 232, q); return m.powerups.every(o => Math.hypot(o.x - x, o.y - y) > 66); })); if (q === undefined) { this.t = 0.8; return; }
+      this.q = q; this.state = 'open'; this.t = P.open; this.full = false; this.best = -1; for (const o of this.keys) Object.assign(o, { down: 0, p: 0, lit: 0, on: 0, own: -1 }); const [x, y] = this.at(4.5);
+      m.tip('piano', x, y, 10, 'THE PIANO', 'Your bolts light its keys in your colour. Light them all: whoever lit the most gets a new bolt!', '#e8eeff'); return;
+    }
+    if (S === 'open') { this.k = 1 - Math.max(0, this.t) / P.open; if (this.t <= 0) { this.k = 1; this.state = 'play'; this.t = P.play; } }
+    else if (S === 'play') {
+      this.full = this.keys.every(o => o.on);
+      if (this.t <= 0 || this.full) {
+        this.state = 'warn'; this.t = P.warn; this.dir = Math.random() < 0.5 ? 1 : -1; const n = m.players.map((p, i) => p.alive ? this.keys.filter(o => o.own === i).length : 0), top = Math.max(...n); this.best = top > 0 ? n.indexOf(top) : -1;
+        if (this.full) { for (const j of [0, 2, 4, 7]) this.note(j, 0.05); Sound.fx('charge', 0.5); }
+      }
+    } else if (S === 'warn') { if (this.t <= 0) { this.state = 'run'; this.t = P.run; this.hit = []; } }
+    else if (S === 'run') { if (this.t <= 0) { this.hit = []; if (this.full) this.finale(); this.state = 'shut'; this.t = P.open; } }
+    else { this.k = Math.max(0, this.t / P.open); if (this.t <= 0) { this.state = 'away'; this.k = 0; this.t = rand(...P.every); return; } }
+    const down = new Map(); if (this.k >= 1) for (const b of m.balls) { if (!skyFree(b)) continue; const j = this.over(b); if (j < 0) continue; down.set(j, b.owner); if (this.kick(j) > 0.4 && !this.hit.includes(b)) this.flick(b, j); }
+    this.keys.forEach((o, j) => {
+      const d = down.has(j) ? 1 : 0, up = this.kick(j); if (d && !o.down && S !== 'run') { o.lit = 1; this.note(j, 0.06); if (S === 'play') { const w = down.get(j); o.on = 1; if (w >= 0 || o.own < 0) o.own = w; } } if (S === 'run' && up > 0 && !o.up) this.note(j, 0.045); o.up = up > 0 ? 1 : 0; // (the last one to play a key has it)
+      o.down = d; o.p += (d - o.p) * Math.min(1, dt * (d ? 40 : 12)); o.lit = Math.max(0, o.lit - dt * 2.2);
+    });
+  }
+  flick(b, j) { // back toward the middle, a little the way the run goes, no faster than it came
+    const m = this.m, a = this.at(j)[2] + Math.PI - this.dir * 0.35, v = Math.max(CFG.minSpeed, Math.hypot(b.vx, b.vy)); this.hit.push(b);
+    b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v; b.curve = null; b.spin = 0; b.ignore = -1; m.burst(b.x, b.y, '#ffe9b0', 14, 260); Sound.fx('launch', 0.4);
+  }
+  finale() { // the last key of the run throws out a new bolt, for whoever lit the most
+    const m = this.m, j = this.dir > 0 ? PIANO.n - 1 : 0, [x, y, a] = this.at(j, PIANO.in - 6), c = this.colour({ own: this.best }), b = skyBolt(m, x, y, a + Math.PI + this.dir * 0.3, 99, 0.7, true);
+    if (b && this.best >= 0 && m.players[this.best].alive) b.owner = this.best; m.burst(x, y, c, 26, 320); m.rings.push({ x, y, r: 12, max: 110, color: c }); Sound.launch();
+  }
+  colour(o) { // (their colour, but always a strong one, however pale or grey: a lit key never looks like an unlit one)
+    const c = o.own >= 0 && this.m.players[o.own] && this.m.players[o.own].char; if (!c) return '#ffb52e';
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(c.color.slice(i, i + 2), 16)), hi = Math.max(r, g, b), lo = Math.min(r, g, b); if (hi - lo >= 46) { const s = Math.min(1, 1.9 * (hi - lo) / hi) / (hi - lo); return `rgb(${[r, g, b].map(v => Math.round(255 - 255 * (hi - v) * s)).join(',')})`; }
+    return c.id === 'chrome' ? '#8a5cff' : '#c4ff2e'; // (the grey ones: Chrome's violet, Rivet's lime)
+  }
+  draw(ctx, solid) { // the black, silver-edged bed they lie in
+    if (this.k <= 0) return; const P = PIANO, mid = this.mid(), half = (P.n / 2 * P.gap + 0.022) * this.k, bed = e => { ctx.beginPath(); ctx.arc(ARENA.CX, ARENA.CY, P.out + e, mid - half - e / 215, mid + half + e / 215); ctx.arc(ARENA.CX, ARENA.CY, P.in - e, mid + half + e / 215, mid - half - e / 215, true); ctx.closePath(); };
+    bed(7); ctx.fillStyle = '#0b0c12'; ctx.fill(); const show = this.full && (this.state === 'warn' || this.state === 'run'); ctx.strokeStyle = show ? this.colour({ own: this.best }) : this.state === 'warn' || this.state === 'run' ? '#ffd98a' : '#aab4d0'; ctx.lineWidth = show ? 5 + 3 * Math.sin(this.m.time * 20) : 3; ctx.stroke();
+    if (solid && this.k >= 1) for (let j = 0; j < P.n; j++) { const a = this.at(j)[2], h = P.gap / 2 - 0.004; ctx.fillStyle = this.keys[j].on ? this.colour(this.keys[j]) : '#eef1ff'; ctx.beginPath(); ctx.arc(ARENA.CX, ARENA.CY, P.out, a - h, a + h); ctx.arc(ARENA.CX, ARENA.CY, P.in, a + h, a - h, true); ctx.fill(); }
+  }
+  build3d(R) {
+    const P = PIANO, wedge = (r0, r1, h0, h1, d) => { // one key, lying along x from r0 to r1 (h0, h1: half as wide at each end), d deep, its top at 0
+      const s = new THREE.Shape(); s.moveTo(r0, -h0); s.lineTo(r1, -h1); s.lineTo(r1, h1); s.lineTo(r0, h0); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d - 2.4, bevelEnabled: true, bevelThickness: 1.2, bevelSize: 1.1, bevelOffset: -1.1, bevelSegments: 3 }); g.rotateX(-Math.PI / 2); g.translate(0, -(d - 1.2), 0); return g;
+    };
+    const t = P.gap / 2, make = (g, mat, n) => { const im = new THREE.InstancedMesh(g, mat, n); im.userData.ownGeo = true; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; for (let k = 0; k < n; k++) im.setColorAt(k, new THREE.Color('#ffffff')); im.visible = false; R.root.add(im); (R.dancers = R.dancers || []).push(im); return im; };
+    const white = make(wedge(P.in, P.out, P.in * t - 0.7, P.out * t - 0.7, 9), mat3('#f4f2ea', { roughness: 0.22, metalness: 0, envMap: R.metalEnv(), envMapIntensity: 0.35 }), P.n), black = make(wedge(P.in + 24, P.out, 4.6, 5.4, 9), mat3('#15161d', { roughness: 0.2, metalness: 0.1, envMap: R.metalEnv(), envMapIntensity: 0.9 }), PIANO_BLACK.length);
+    return { white, black, o: new THREE.Object3D(), h: new THREE.Object3D(), w: new THREE.Color('#ffffff'), gold: new THREE.Color('#ffc24a'), c: new THREE.Color() };
+  }
+  place3d(R, p) {
+    const on = this.k > 0; p.white.visible = p.black.visible = on; if (!on) return; const P = PIANO, O = p.o, M = new THREE.Matrix4(), T = new THREE.Matrix4();
+    const put = (im, i, a, tilt, y) => { O.position.set(0, 0, 0); O.rotation.set(0, -a, 0); O.updateMatrix(); M.copy(O.matrix).multiply(T.makeTranslation(P.out, y, 0)).multiply(T.makeRotationZ(-tilt)).multiply(T.makeTranslation(-P.out, 0, 0)); im.setMatrixAt(i, M); };
+    const rise = j => { const f = clamp(this.k * 2 - Math.abs(j - (P.n - 1) / 2) / ((P.n - 1) / 2), 0, 1); return f * f * (3 - 2 * f); }, tilt = j => this.kick(j) * P.lift - this.keys[j].p * 0.045 * (1 - this.kick(j)); // (from the middle out)
+    for (let j = 0; j < P.n; j++) { put(p.white, j, this.at(j)[2], tilt(j), 3.6 - 14 * (1 - rise(j))); const o = this.keys[j], glow = this.full && this.state === 'warn' ? 0.25 * Math.sin(this.m.time * 20 + j) : 0; p.c.copy(p.w); if (o.on) p.c.lerp(p.gold.set(this.colour(o)), 0.9 + glow - 0.25 * o.lit); else p.c.lerp(p.gold.set('#ffc24a'), Math.max(o.lit, this.kick(j)) * 0.8); p.white.setColorAt(j, p.c); }
+    PIANO_BLACK.forEach((j, i) => put(p.black, i, this.at(j + 0.5)[2], Math.max(0, (tilt(j) + tilt(j + 1)) / 2), 8.2 - 18 * (1 - rise(j + 0.5))));
+    for (const im of [p.white, p.black]) im.instanceMatrix.needsUpdate = true; p.white.instanceColor.needsUpdate = true;
+  }
+}
+
+// ---------- the Clockwork Forest: the time bubbles ----------
+// Two bubbles of slow time swell up on opposite sides and drift round the edge of the clock. A bolt inside one creeps along in slow motion (line your sled up in peace); then
+// the bubbles POP, at the latest as the clock strikes, and whatever's still inside shoots off faster than it came.
+// R: a bubble's size; r: how far from the middle; drift: how fast they go round; lag: how fast time runs inside; snap: how much faster a bolt leaves as it pops.
+const TIME = { R: 60, r: 212, drift: 0.15, first: [6, 9], every: [6, 9], grow: 1.2, life: [10, 14], lag: 0.2, edge: 16, warn: 1.1, snap: 1.35 };
+class SkyTime {
+  constructor(m) { Object.assign(this, { m, state: 'away', t: rand(...TIME.first), a: rand(0, Math.PI * 2), dir: 1, k: 0, gone: 9 }); }
+  at(j) { const a = this.a + j * Math.PI; return [ARENA.CX + Math.cos(a) * TIME.r, ARENA.CY + Math.sin(a) * TIME.r]; }
+  in(b) { for (const j of [0, 1]) { const [x, y] = this.at(j), d = Math.hypot(b.x - x, b.y - y); if (d < TIME.R * this.k) return TIME.R * this.k - d; } return 0; } // (how deep inside one)
+  update(dt) {
+    const m = this.m, T = TIME, S = this.state; this.t -= dt; this.gone += dt;
+    if (S === 'away') {
+      if (this.t > 0 || m.endTimer > 0) return; const clock = m.sky.find(h => h instanceof SkyClock); if (clock && (clock.state === 'chime' || clock.state === 'strike')) return;
+      this.state = 'grow'; this.t = T.grow; this.a = rand(0, Math.PI * 2); this.dir = pick([-1, 1]); const [x, y] = this.at(0);
+      m.tip('time', x, y, 10, 'TIME BUBBLES', 'Inside, bolts move in slow motion. When the bubble pops they shoot off!', '#9fe8ff'); Sound.fx('charge', 0.4); return;
+    }
+    this.a += this.dir * T.drift * dt;
+    if (S === 'grow') { const f = 1 - Math.max(0, this.t) / T.grow; this.k = f * f * (3 - 2 * f); if (this.t <= 0) { this.state = 'on'; this.k = 1; this.t = rand(...T.life); } }
+    else { const clock = m.sky.find(h => h instanceof SkyClock); if (clock && clock.state === 'chime') this.t = Math.min(this.t, clock.t); if (this.t <= 0) { this.pop(); return; } }
+    for (const b of m.balls) { const d = skyFree(b) ? this.in(b) : 0; if (d > 0) b.lag = 1 - (1 - T.lag) * Math.min(1, d / T.edge); else if (b.lag) b.lag = 0; } // (see Match.updateBall)
+  }
+  pop() {
+    const m = this.m, cap = m.speedCap();
+    for (const b of m.balls) { if (skyFree(b) && this.in(b) > 0) { const v = Math.hypot(b.vx, b.vy) || 1, n = Math.max(v, Math.min(cap, v * TIME.snap)); b.vx *= n / v; b.vy *= n / v; m.burst(b.x, b.y, '#ffffff', 10, 220); } b.lag = 0; }
+    for (const j of [0, 1]) { const [x, y] = this.at(j); m.burst(x, y, '#9fe8ff', 22, 300); m.rings.push({ x, y, r: TIME.R, max: TIME.R + 60, color: '#c8f4ff' }); } Sound.fx('swallow', 0.6);
+    this.state = 'away'; this.k = 0; this.gone = 0; this.t = rand(...TIME.every);
+  }
+  draw(ctx) { // a clock face under each, its hand crawling
+    if (this.k <= 0.01) return; const t = this.m.time, T = TIME, R = T.R * this.k, warn = this.state === 'on' && this.t < T.warn ? 0.5 + 0.5 * Math.sin(t * 22) : 0;
+    for (const j of [0, 1]) {
+      const [x, y] = this.at(j); ctx.save(); ctx.translate(x, y); ctx.fillStyle = `rgba(110,210,255,${0.2 + 0.2 * warn})`; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = `rgba(214,246,255,${0.75 + 0.25 * warn})`; ctx.lineWidth = 3; ctx.stroke();
+      ctx.lineWidth = 3; for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, q = R * (k % 3 ? 0.86 : 0.78); ctx.beginPath(); ctx.moveTo(Math.cos(a) * q, Math.sin(a) * q); ctx.lineTo(Math.cos(a) * R * 0.94, Math.sin(a) * R * 0.94); ctx.stroke(); }
+      const left = this.state === 'on' ? this.t / T.life[1] : 1, a = -Math.PI / 2; ctx.fillStyle = 'rgba(200,242,255,0.22)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R * 0.7, a, a + Math.PI * 2 * left); ctx.closePath(); ctx.fill(); ctx.restore(); // (how long it has left)
+    }
+  }
+  build3d(R) {
+    const geo = new THREE.SphereGeometry(TIME.R, 40, 24), mk = side => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, k: { value: 1 }, w: { value: 0 } },
+      vertexShader: 'varying vec3 N; varying vec3 V; varying vec3 P; uniform float t; void main(){ vec3 p = position * (1.0 + 0.018 * sin(position.x * 0.07 + t * 2.3) + 0.018 * sin(position.y * 0.09 - t * 1.9)); vec4 mv = modelViewMatrix * vec4(p, 1.0); N = normalize(normalMatrix * normal); V = normalize(-mv.xyz); P = position; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying vec3 N; varying vec3 V; varying vec3 P; uniform float t; uniform float k; uniform float w; void main(){ float f = pow(1.0 - abs(dot(normalize(N), normalize(V))), 2.2); float s = 0.5 + 0.5 * sin(P.y * 0.11 + P.x * 0.05 + t * 0.8 + 5.0 * f); vec3 c = mix(vec3(0.30, 0.78, 1.0), vec3(0.95, 0.72, 1.0), s * f); float h = pow(max(0.0, dot(normalize(N), normalize(vec3(-0.45, 0.75, 0.5)))), 42.0); gl_FragColor = vec4(c * (0.07 + 0.85 * f + 0.25 * w) + vec3(h), k); }' });
+    const gear = R.models.clockwood && ['CkGear', 'CkGear', 'CkGear'].map(() => R.rideSurface(R.modelPiece('clockwood', 'CkGear')));
+    return [0, 1].map(j => { const g = new THREE.Group(), s = new THREE.Mesh(geo, mk(THREE.FrontSide)); s.renderOrder = 3; s.scale.y = 0.72; g.add(s); const cogs = gear ? [0, 1, 2].map(k => { const c = new THREE.Group(), o = j ? gear[k].clone() : gear[k]; c.add(o); g.add(c); return { c, o }; }) : []; g.visible = false; R.root.add(g); return { g, s, cogs, size: 0 }; });
+  }
+  place3d(R, p) {
+    const t = this.m.time, T = TIME, warn = this.state === 'on' && this.t < T.warn ? 1 - this.t / T.warn : 0, pop = this.gone < 0.16 ? this.gone / 0.16 : 1, on = this.k > 0.01 || pop < 1;
+    p.forEach((q, j) => {
+      q.g.visible = on; if (!on) return; const [x, y] = this.at(j), k = this.k > 0.01 ? this.k : 1 + 0.35 * pop, u = q.s.material.uniforms; at3(q.g, x, y, 4); q.s.scale.set(k, 0.72 * k, k); const wob = 1 + 0.03 * warn * Math.sin(t * 34); q.g.scale.setScalar(wob); u.t.value = t; u.w.value = warn * (0.5 + 0.5 * Math.sin(t * 22)); u.k.value = this.k > 0.01 ? 1 : 1 - pop;
+      q.cogs.forEach((c, n) => { c.c.visible = this.k > 0.3; const a = t * 0.18 + n * 2.1 + j, r = 27 * this.k; c.c.position.set(Math.cos(a) * r, 18 + 7 * n + 2 * Math.sin(t * 0.7 + n), Math.sin(a) * r); c.c.rotation.set(0.9 + 0.3 * n, t * 0.12 + n, 0.3); c.o.rotation.y = t * 0.3 * (n % 2 ? -1 : 1); c.o.scale.setScalar([11, 8, 9.5][n] * this.k); });
+    });
+  }
+}
+
+const SKY = { stream: SkyStream, dominoes: SkyDominoes, drums: SkyDrums, piano: SkyPiano, time: SkyTime, clock: SkyClock, waltz: SkyWaltz, poles: SkyPoles, car: SkyCar, train: SkyTrain, bloom: SkyBloom, love: SkyLove, neon: SkyNeon, pyramid: SkyPyramid, sands: SkySands, frost: SkyFrost, eruption: SkyEruption, well: SkyWell, gates: SkyGates };

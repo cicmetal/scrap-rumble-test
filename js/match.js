@@ -1042,7 +1042,7 @@ class Match {
       // an Overclocked one may go a little past it
       if (!this.vault && !b.held) ns = Math.min(ns, this.speedCap() * this.capBoost(b));
       b.vx *= ns / v2; b.vy *= ns / v2;
-    }
+    } else if (!(tl && this.vault)) { const dx = ARENA.CX - b.x, dy = ARENA.CY - b.y, d = Math.hypot(dx, dy) || 1; b.vx = (dx / d || 1) * CFG.minSpeed; b.vy = dy / d * CFG.minSpeed; } // (loose but standing still: off to the middle)
     for (const pool of this.lava) {
       if (pool.hot && !b.fire && b.heat <= 0 && Math.hypot(b.x - pool.x, b.y - pool.y) < pool.r) {
         b.fire = true;
@@ -1615,6 +1615,7 @@ class Match {
       return false;
     }
     if (b.temp > 0 && b.scoring === -1 && (b.temp -= dt) <= 0) { this.shatter(b); return true; } // (an extra bolt's time is up)
+    if (b.lag > 0) dt *= b.lag; // (in a time bubble: SkyTime)
     const speed = Math.hypot(b.vx, b.vy);
     const steps = Math.max(1, Math.ceil(speed * dt / (b.r * 0.7)));
     const h = dt / steps;
@@ -2351,6 +2352,7 @@ class Match {
         if (!b.fire) { b.fire = true; b.vx *= 1.5; b.vy *= 1.5; }
         break;
       case 'multi':
+        if (Math.hypot(b.vx, b.vy) < 1) { const d = Math.hypot(ARENA.CX - b.x, ARENA.CY - b.y) || 1; b.vx = ((ARENA.CX - b.x) / d || 1) * CFG.minSpeed; b.vy = (ARENA.CY - b.y) / d * CFG.minSpeed; } // (stuck to a sled: it has no speed to share)
         for (const a of [-0.45, 0.45]) {
           const c = Math.cos(a), s = Math.sin(a);
           this.spawnBall(b.x, b.y, b.vx * c - b.vy * s, b.vx * s + b.vy * c, b.owner, true).split = true; // (not counted on the field)

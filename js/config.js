@@ -441,16 +441,19 @@ const NEON_STAGE = { name: 'Neon Grid', short: 'Neon', theme: 'neon', lives: 10,
 //     'frost' (the frozen lake: the middle breaks open and swallows bolts, a cold wind blows them and refreezes it),
 //     'eruption' (a corner pillar erupts, shooting out 5 bolts), 'well' (a black hole),
 //     'gates' (paired warp gates), 'pyramid' and 'sands' (the Scrap Dig), 'neon' (Inside the Arcade's lights)
+//     'clock' (the Clockwork Forest's great clock: its hands stand up and tick round),
 //     'waltz' (the Hall of Mirrors' two dancing mirrors),
 //     'poles' and 'car' (the Magnet Yard: two magnet poles that bend bolts, a car dropped by the crane),
 //     'train' (the Giant Toy Box's train drives across from drum to drum),
+//     'stream' (the Blossom Castle), 'dominoes' (the Giant Toy Box), 'drums' (the Magnet Yard's corner magnets), 'piano' (the Hall of Mirrors), 'time' (the Clockwork
+//     Forest): those arenas' second pieces, out toward the sides
 //     'bloom' (the Blossom Castle's great flower: its petals stand up and turn), 'love' (ties two bolts together with a string of hearts)
 //   boss: a BOSSES id â€” the boss takes the top wall; most damage wins the stage
 const STAGES = [
   { name: 'Sky Shipyard',     short: 'Shipyard', theme: 'yard',    home: 'sprocket', lives: 15, towers: 'thrusters', powerups: ['grow', 'multi'], tip: 'Rivet\'s home, a shipyard in the clouds. The old thrusters sputter: when one dies the dock sags and bolts drift.' },
   // (the old Sky Foundry, with belts, cargo pods, printers, trapdoors and rush/reverse events, was here; its theme
   // and the rest are still in the code, its trapdoors removed: { theme: 'factory', belts: true, crates: true, hoppers: true, events: ['rush', 'reverse'] })
-  { name: 'Clockwork Forest', short: 'Forest',   theme: 'jungle',  home: 'tick', lives: 12, bumpers: 'quad', powerups: ['grow', 'multi', 'shield'], tip: 'Tick\'s home, a wood grown round a giant cuckoo clock. Just four old alarm bells to bounce off.' },
+  { name: 'Clockwork Forest', short: 'Forest',   theme: 'jungle',  home: 'tick', lives: 12, sky: ['clock', 'time'], powerups: ['grow', 'multi', 'shield'], tip: 'Tick\'s home, a wood grown round a giant cuckoo clock. Its hands tick round and bat bolts away, and in the time bubbles bolts go in slow motion!' },
   // (the old Frost Shelf had crystals that froze rivals and a tipping shelf; the crystals were removed: { events: ['tilt'] })
   { name: 'Summit Rescue',    short: 'Summit',   theme: 'ice',     home: 'patch', lives: 11, ice: true, sky: ['frost'], events: [], powerups: ['turbo', 'shield', 'multi'], tip: 'Patch\'s home, a rescue station on a peak. Sleds slide! The middle breaks: bolts that fall in are gone.' },
   { name: 'Bomb Foundry',     short: 'Foundry',  theme: 'lava',    home: 'boomer', lives: 14, sky: ['eruption'], events: [], powerups: ['fire', 'multi', 'grow'], tip: 'Boomer\'s home, a foundry in a volcano. A corner erupts now and then, shooting out a burst of bolts!' },
@@ -477,10 +480,10 @@ const STAGES = [
 
 // The arenas outside the cup: four more homes, for Quick Match (they take turns with the Sky Shipyard) and Versus.
 const HOME_ARENAS = [
-  { name: 'Blossom Castle',   short: 'Castle',   theme: 'garden',  home: 'haru',    lives: CFG.lives, sky: ['bloom', 'love'], tip: 'Haru\'s home, a castle in the sky. The great blossom rises and turns, then BLOOMS! And now and then two bolts fall in love.' },
-  { name: 'Hall of Mirrors',  short: 'Mirrors',  theme: 'mirror',  home: 'chrome',  lives: CFG.lives, sky: ['waltz'], tip: 'Chrome\'s home, a ballroom of mirrors. Two of them waltz: crack the glass 3 times and the reflections fly out as bolts!' },
-  { name: 'Magnet Yard',      short: 'Magnets',  theme: 'scrap',   home: 'magna',   lives: CFG.lives, sky: ['poles', 'car'], tip: 'Magna\'s home, a scrapyard under a giant magnet. Two poles bend every bolt, and the crane drops cars to crush!' },
-  { name: 'Giant Toy Box',    short: 'Toys',     theme: 'toybox',  home: 'spinner', lives: CFG.lives, sky: ['train'], tip: 'Spinner\'s home, a toy box for giants. The toy train drives right through: its open wagons catch bolts and the chimney fires them!' },
+  { name: 'Blossom Castle',   short: 'Castle',   theme: 'garden',  home: 'haru',    lives: CFG.lives, sky: ['bloom', 'love', 'stream'], tip: 'Haru\'s home, a castle in the sky. The great blossom rises and turns, then BLOOMS! And now and then two bolts fall in love.' },
+  { name: 'Hall of Mirrors',  short: 'Mirrors',  theme: 'mirror',  home: 'chrome',  lives: CFG.lives, sky: ['waltz', 'piano'], tip: 'Chrome\'s home, a ballroom of mirrors. Two of them waltz: crack the glass 3 times and the reflections fly out as bolts!' },
+  { name: 'Magnet Yard',      short: 'Magnets',  theme: 'scrap',   home: 'magna',   lives: CFG.lives, sky: ['poles', 'car', 'drums'], tip: 'Magna\'s home, a scrapyard under a giant magnet. Two poles bend every bolt, and the crane drops cars to crush!' },
+  { name: 'Giant Toy Box',    short: 'Toys',     theme: 'toybox',  home: 'spinner', lives: CFG.lives, sky: ['train', 'dominoes'], tip: 'Spinner\'s home, a toy box for giants. The toy train drives right through: its open wagons catch bolts and the chimney fires them!' },
 ];
 
 // Sky Shipyard's thrusters: seconds before the first one fails and between failures, the warning sputter, how long it

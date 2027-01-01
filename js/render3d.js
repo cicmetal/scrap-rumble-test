@@ -2849,8 +2849,8 @@ const Render3D = {
         this.root.add(g);
         return { g, body, mt, bp, lampMat, halo };
       }
-      const hm = this.homeOf(m), relic = this.jungle ? this.modelPiece('clockwood', 'CkBell') : hm && hm.bumper && this.modelPiece(hm.model, hm.bumper);
-      if (relic) { // the Clockwork Forest's: an alarm clock's bell (radius ~27); the later homes' own (HOMES)
+      const hm = this.homeOf(m), relic = hm && hm.bumper && this.modelPiece(hm.model, hm.bumper);
+      if (relic) { // the later homes' own (HOMES)
         relic.scale.multiplyScalar(bp.r / 27);
         relic.rotation.y = (bp.x - ARENA.CX) * 0.002;
         body.add(relic);
