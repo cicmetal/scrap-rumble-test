@@ -1945,6 +1945,7 @@ class Match {
       ang = clamp(Math.atan2(tu - u, td - d) + rand(-1, 1) * [0.34, 0.24, 0.18][this.difficulty], -1.1, 1.1);
     }
     p.stats.hits++;
+    for (const h of this.sky) if (h.hit && h.goal) h.hit(p, b); // (party mode)
     let sp = Math.max(Math.hypot(vd, vu), CFG.minSpeed);
     if (b.fire) { b.fire = false; sp /= 1.5; }
     const pace = this.vault ? { hit: CFG.ballSpeedup, smash: CFG.smashBonus } : { hit: PACE.hit[this.difficulty], smash: PACE.smash[this.difficulty] };
@@ -2097,6 +2098,7 @@ class Match {
       Sound.goal();
       return;
     }
+    for (const h of this.sky) if (h.goal) h.goal(i, b); // (party mode: js/party.js)
     let dmg = b.fire || b.wreck ? 2 : 1; // (Overclocked, or a Wrecking Ball)
     if (this.duel) this.duel.goals.push({ on: i, by: b.owner, sp: Math.round(Math.hypot(b.vx, b.vy)), cap: Math.round(this.speedCap()), t: this.time });
     if (b.owner >= 0 && !this.sameTeam(b.owner, i)) this.players[b.owner].stats.goals++;

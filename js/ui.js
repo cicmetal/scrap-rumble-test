@@ -486,6 +486,7 @@ const UI = {
     this.coins(ctx, W + ex - 166, 45);
     this.hint(ctx, `${sd.matches} matches  ·  ${sd.wins} wins`, 86, W + ex - 30, 'right');
     if (DEV) { // (the developer tools, see DEV)
+    if (PARTY_MODE.here) this.button(ctx, W + ex - 860, H - 52, 130, 32, 'PARTY (test)', () => game.startParty(), { color: '#b8407a', size: 13 });
     this.button(ctx, W + ex - 720, H - 52, 130, 32, 'SOUND TEST', () => { game.soundTest = true; }, { color: '#1f5a4a', size: 13 });
     this.button(ctx, W + ex - 580, H - 52, 130, 32, 'BOSS TEST', () => game.startBossTest(false), { color: '#5a1f2a', size: 13 });
     this.button(ctx, W + ex - 440, H - 52, 130, 32, 'BOSS + BOT', () => game.startBossTest(true), { color: '#5a1f2a', size: 13 });
@@ -1286,8 +1287,8 @@ const UI = {
     ctx.restore();
     this.title(ctx, game.p2Turn ? 'PLAYER 2: YOUR BOT' : 'SELECT YOUR BOT', 43, 34, W / 2, 'center', '#ffcc33');
     const modeName = { cup: 'Scrap Cup', versus: 'Versus', vault: 'Gold Vault',
-      neon: 'Neon arena', duel: '1v1 duel', camtest: 'Camera test', training: 'Training' }[game.mode] || 'Quick match';
-    this.hint(ctx, `${modeName}  ·  ${AI_LEVELS[sd.difficulty].name}  ·  ${sd.unlocked.length}/${n} bots`, 88);
+      neon: 'Neon arena', duel: '1v1 duel', camtest: 'Camera test', training: 'Training', party: 'Party mode' }[game.mode] || 'Quick match';
+    this.hint(ctx, `${modeName}  ·  ${AI_LEVELS[sd.difficulty].name}  ·  ${game.mode === 'cup' ? 'you play the whole cup as this bot' : `${sd.unlocked.length}/${n} bots`}`, 88);
     this.coins(ctx, W + SCREEN.ex - 170, 42);
 
     // the card on the right: ability, stats, and your sled (in the skin it wears)
@@ -1600,11 +1601,10 @@ const UI = {
       const nug = CHARACTERS.find(ch => ch.id === VAULT_STAGE.rival);
       ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillStyle = '#ffcc33';
       ctx.fillText(sd.unlocked.includes(nug.id) ? 'Gold for the taking!' : `Beat ${nug.name}, the Vault Keeper, to unlock him`, nx + 24, py + 182);
-      this.button(ctx, nx + 24, py + 210, 196, 70, 'FIGHT!', () => game.playStage(), { color: '#b8860b', size: 32 });
-      this.button(ctx, nx + 230, py + 210, 142, 70, 'CHANGE BOT', () => game.changeCupBot(), { color: '#3d5afe', size: 17 });
-      this.button(ctx, nx + 382, py + 210, 86, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 18 });
-      this.button(ctx, nx + 478, py + 210, 90, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
-      this.keyHint(ctx, 'ENTER fight  ·  C change bot  ·  ESC menu (your cup is saved)', H - 50);
+      this.button(ctx, nx + 24, py + 210, 250, 70, 'FIGHT!', () => game.playStage(), { color: '#b8860b', size: 32 });
+      this.button(ctx, nx + 288, py + 210, 133, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 18 });
+      this.button(ctx, nx + 435, py + 210, 133, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
+      this.keyHint(ctx, 'ENTER fight  ·  ESC menu (your cup is saved)', H - 50);
       return;
     }
     ctx.textAlign = 'left';
@@ -1625,11 +1625,10 @@ const UI = {
       ctx.fillStyle = '#ffcc33';
       ctx.fillText(`Win the cup to unlock ${feat.name}`, nx + 60, py + 182);
     }
-    this.button(ctx, nx + 24, py + 210, 196, 70, 'FIGHT!', () => game.playStage(), { color: '#00c853', size: 32 });
-    this.button(ctx, nx + 230, py + 210, 142, 70, 'CHANGE BOT', () => game.changeCupBot(), { color: '#3d5afe', size: 17 });
-    this.button(ctx, nx + 382, py + 210, 86, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 17 });
-    this.button(ctx, nx + 478, py + 210, 90, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
-    this.keyHint(ctx, 'ENTER fight  ·  C change bot  ·  ESC menu (your cup is saved)' + (DEV ? '  ·  TEST: 1-0 jump to stage, K in a match wins it' : ''), H - 50);
+    this.button(ctx, nx + 24, py + 210, 250, 70, 'FIGHT!', () => game.playStage(), { color: '#00c853', size: 32 });
+    this.button(ctx, nx + 288, py + 210, 133, 70, 'MENU', () => game.toTitle(), { color: '#2a3166', size: 17 });
+    this.button(ctx, nx + 435, py + 210, 133, 70, 'GIVE UP', () => game.giveUpCup(), { color: game.giveUpT > 0 ? '#e5484d' : '#3a2a44', size: 15 });
+    this.keyHint(ctx, 'ENTER fight  ·  ESC menu (your cup is saved)' + (DEV ? '  ·  TEST: 1-0 jump to stage, K in a match wins it' : ''), H - 50);
     if (game.vaultUnlock) { // back from the Gold Vault with a new bot: its panel over the cup screen
       this.dim(ctx, 0.6);
       this.buttons.push({ x: -SCREEN.ex, y: 0, w: W + 2 * SCREEN.ex, h: H, onClick: () => {} });
@@ -2243,6 +2242,7 @@ const UI = {
     // (everyone's lives, meters and power-ups are on the screens over their pillars, see Render3D.paintDisplay)
     if (!Render3D.displays.length) this.drawCalloutFeed(ctx, match);
     this.drawNoticeFeed(ctx, match);
+    this.drawPartyCard(ctx, match);
     if (Input.touch) this.drawPads(ctx, match);
     this.button(ctx, W + SCREEN.ex - 60, 104, 48, 34, 'II', () => game.pause(), { color: '#2a3166', size: 18 });
     this.muteButton(ctx, W + SCREEN.ex - 86, 121, 17); // (beside the pause button: lower down, the touch steering zones would take the tap)
@@ -2331,6 +2331,26 @@ const UI = {
 
   // The match's news (Match.notices) and hazard explainers (Match.tips) as small cards in the screen's right margin, so
   // nothing's written over the field: a colour bar, the news in bold, and for an explainer what it does, wrapped.
+  drawPartyCard(ctx, match) { // party mode's wheel, top left: goals to the next spin, the wheel turning, or the rule that's on and its time
+    const P = (match.sky || []).find(h => h instanceof SkyParty); if (!P || match.winner) return;
+    const x = 12 - SCREEN.ex, y = 8, w = 284, h = 92, keys = Object.keys(PARTY_RULES), D = P.state === 'on' ? P.def : null, t = this.time;
+    ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(12,15,35,0.88)'; roundRect(ctx, x, y, w, h, 12); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = D ? D.color : P.state === 'spin' ? `hsl(${t * 300 % 360},90%,65%)` : '#3a4274'; ctx.stroke();
+    if (P.state === 'spin') { // the names roll past and slow down on the one it'll be
+      const n = keys.length, end = keys.indexOf(P.next), pos = end + 17 - P.turn; ctx.beginPath(); ctx.rect(x + 4, y + 4, w - 8, h - 8); ctx.clip();
+      for (let k = -1; k <= 2; k++) { const i = Math.floor(pos) + k, d = PARTY_RULES[keys[((i % n) + n) % n]], yy = y + h / 2 + (i - pos) * 34, a = 1 - Math.min(0.8, Math.abs(i - pos) * 0.7); ctx.globalAlpha = a; ctx.fillStyle = d.color; ctx.font = `bold ${Math.round(16 + 6 * a)}px system-ui, sans-serif`; ctx.fillText(d.name, x + 30, yy, w - 44); }
+      ctx.globalAlpha = 1; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x + 8, y + h / 2 - 8); ctx.lineTo(x + 22, y + h / 2); ctx.lineTo(x + 8, y + h / 2 + 8); ctx.fill();
+    } else if (D) {
+      ctx.fillStyle = D.color; ctx.font = 'bold 19px system-ui, sans-serif'; ctx.fillText(D.name, x + 14, y + 20, w - 28); ctx.fillStyle = '#e8ebff'; ctx.font = '13px system-ui, sans-serif';
+      const L = ['']; for (const word of D.info.split(' ')) { const s = L[L.length - 1] + (L[L.length - 1] ? ' ' : '') + word; if (ctx.measureText(s).width > w - 28) L.push(word); else L[L.length - 1] = s; } L.slice(0, 2).forEach((s, k) => ctx.fillText(s, x + 14, y + 42 + k * 16, w - 28));
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; roundRect(ctx, x + 14, y + h - 14, w - 28, 6, 3); ctx.fill(); ctx.fillStyle = D.color; roundRect(ctx, x + 14, y + h - 14, Math.max(6, (w - 28) * clamp(P.t / D.time, 0, 1)), 6, 3); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px system-ui, sans-serif'; ctx.fillText('PARTY MODE', x + 14, y + 22); ctx.fillStyle = '#b9c0e8'; ctx.font = '13px system-ui, sans-serif'; ctx.fillText(`${Math.max(1, P.left)} more goal${P.left > 1 ? 's' : ''} and the rules change`, x + 14, y + 44, w - 28);
+      for (let k = 0; k < PARTY_MODE.goals; k++) { ctx.fillStyle = k < PARTY_MODE.goals - Math.max(0, P.left) ? '#ffd23f' : 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.arc(x + 24 + k * 26, y + 70, 8, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.restore();
+    if (DEV && !Input.touch && !match.demo) keys.forEach((k, i) => this.button(ctx, W + SCREEN.ex - 158, H - 4 - (keys.length - i) * 30, 146, 25, 'TRY: ' + PARTY_RULES[k].name.split(',')[0], () => { if (!(match.countdown > 0) && P.state !== 'spin') P.spin(k); }, { color: P.rule === k ? '#00a84a' : '#3a2a5a', size: 11 })); // (testing: any rule, at once)
+  },
+
   drawNoticeFeed(ctx, match) {
     const w = Math.max(222, Math.min(290, SCREEN.ex + 214)), x = W + SCREEN.ex - w - 8, top = Input.touch ? 246 : 152, floor = Input.touch ? 450 : 560;
     const wrap = (s, font, max) => {

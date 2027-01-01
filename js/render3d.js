@@ -465,11 +465,12 @@ const Render3D = {
     if (!this.ok || this.lost || !this.renderer || !THREE.GLTFLoader) return true;
     const w = this.WORLDS[stage && stage.theme], pk = this.pickupKey(stage && stage.theme);
     this.loadModel(pk, pk.replace(':', '/'));
+    if (stage && stage.party) this.loadModel('party', 'party'); // (party mode's rubber duck)
     if (w) {
       for (const k of w[0]) this.loadModel(k, this.MODELS[k]);
       for (const t of w[1]) this.surface(t);
     }
-    return [...(w ? w[0] : []), pk].every(k => this.models[k] || this.modelFailed[k]) && (this.texDone || 0) >= (this.texAsked || 0);
+    return [...(w ? w[0] : []), pk, ...(stage && stage.party ? ['party'] : [])].every(k => this.models[k] || this.modelFailed[k]) && (this.texDone || 0) >= (this.texAsked || 0);
   },
   modelAsked: {}, modelFailed: {},
   // An arena's own power-ups (models/pickups/<theme>); the ones without any borrow the Sky Shipyard's.
@@ -946,9 +947,12 @@ const Render3D = {
     if (design && !this.designModel(id, design)) design = null;
     const key = id + '|' + (design || '') + (big ? '|big' : '');
     if (this.riderPics[key]) return this.riderPics[key];
-    const st = big ? this.bigStudio || (this.studio && (this.bigStudio = this.makeStudio(512))) : this.studio;
+    if (big && !this.bigStudio && this.studio) { if (this.picT !== UI.time) { this.picT = UI.time; this.bigStudio = this.makeStudio(512); } return null; }
+    const st = big ? this.bigStudio : this.studio;
     if (!st || !ch || !this.models['bot:' + id]) return null;
-    if (big) { // (make room: the oldest big pictures go)
+    if (big) {
+      if (this.picT === UI.time) return null; this.picT = UI.time; // (one a frame: the small picture stands in till its turn)
+      // (make room: the oldest big pictures go)
       const bigs = Object.keys(this.riderPics).filter(k => k.endsWith('|big'));
       for (const k of bigs.slice(0, Math.max(0, bigs.length - this.BIG_KEEP + 1))) delete this.riderPics[k];
     }
@@ -3053,8 +3057,12 @@ const Render3D = {
     for (const o of list) for (const mt of [].concat(o.material)) for (const k of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (mt[k] && mt[k].image) maps.add(mt[k]);
     for (const t of Object.values(this.surfaces || {})) if (t.fresh && t.image) maps.add(t); // (the ones laid on by a shader of ours: triplanar)
     for (const t of maps) { r.initTexture(t); if (!t.onUpdate) t.fresh = false; gl.finish(); yield; } // (finish: so the graphics card's time counts too)
+    // (never two shaders together that haven't been drawn yet: a first draw can hold the graphics card up for 50 ms on a first visit)
+    const drawn = new Set(), isNew = o => { let k = 0; for (const mt of [].concat(o.material)) { const id = `${mt.uuid}|${this.drawnAs(o)}`, how = (this.shaderOf && this.shaderOf.get(id)) || id; if (!drawn.has(how)) { drawn.add(how); k = 1; } } return k; };
     for (let at = 0, n = 2; at < list.length;) {
-      const some = list.slice(at, at + n), t = performance.now(), ms = Math.min(this.stepMs, 24);
+      let end = at + 1; isNew(list[at]);
+      while (end < list.length && end - at < n) { const was = drawn.size; if (isNew(list[end])) { if (drawn.size > was) for (const h of [...drawn].slice(was)) drawn.delete(h); break; } end++; }
+      const some = list.slice(at, end), t = performance.now(), ms = Math.min(this.stepMs, 24);
       for (const o of some) o.layers.enable(L);
       r.render(this.scene, cam); gl.finish();
       for (const o of some) o.layers.disable(L);
@@ -3062,8 +3070,10 @@ const Render3D = {
       const d = performance.now() - t; n = d > ms * 0.6 ? Math.max(1, n >> 1) : Math.min(24, n * 2);
       yield;
     }
+    this.shaderOf = null;
     done();
   },
+  drawnAs: o => `${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}|${o.receiveShadow}`, // (what else decides an object's shader, besides its material)
   // Have the graphics card compile the scene's new shaders in the background, all at the same time, and wait for them
   // without holding up a single frame. (An arena needs up to 60; one can take half a second on a player's first visit.)
   // three.js r128 asks each shader for its list of inputs the moment it's made, and that question is what makes the
@@ -3085,18 +3095,19 @@ const Render3D = {
         p.getUniforms = () => own || (this.holding ? none : own = new List(gl, p.program));
       }
     };
+    const shaderOf = this.shaderOf = new Map(), note = () => { for (const o of some) for (const mt of [].concat(o.material)) { const p = r.properties.get(mt).currentProgram; if (p) shaderOf.set(`${mt.uuid}|${this.drawnAs(o)}`, p.id); } }; // (which shader each thing is drawn with: see prewarm)
     try {
       for (const o of list) {
-        const how = `${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}|${o.receiveShadow}`, ms = [].concat(o.material);
+        const how = this.drawnAs(o), ms = [].concat(o.material);
         if (ms.every(mt => (seen.get(mt) || '').includes(how + ';'))) continue;
         for (const mt of ms) seen.set(mt, (seen.get(mt) || '') + how + ';');
         some.push(o);
         if (some.length < 3) continue;
-        this.holding = true; try { make(); } finally { this.holding = false; }
+        this.holding = true; try { make(); note(); } finally { this.holding = false; }
         some = [];
         yield;
       }
-      if (some.length) { this.holding = true; try { make(); } finally { this.holding = false; } }
+      if (some.length) { this.holding = true; try { make(); note(); } finally { this.holding = false; } }
     } finally { for (const mt of seen.keys()) mt.dispose(); } // (forgets its shader, not its textures; also if the match changes halfway)
     yield;
     // (Firefox can't say how far one shader is, only when the card has got through everything it was given so far)
